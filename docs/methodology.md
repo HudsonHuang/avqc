@@ -1,0 +1,194 @@
+# Methodology — what AVQC measures, and when it lies
+
+> One page per metric. The rule for this project: **a metric must state its
+> failure modes before it is allowed to report a score.** Anything that cannot
+> say *why* it fired is a black box and does not belong here.
+
+Version: v0.1 · 2026-12-04 · all analysis at the file's **native sample rate**
+(no implicit resampling; explicit resampling uses librosa/soxr when requested).
+
+---
+
+## 0. Output contract
+
+Every metric returns:
+
+```json
+{
+  "name": "stereo",
+  "value": -33.21,
+  "unit": "dB",
+  "flags": ["near_dual_mono"],
+  "details": {"icc": 0.999, "ild_db": 0.0, "...": "..."}
+}
+```
+
+`value` is one headline number; `flags` are machine-readable verdicts;
+`details` is the evidence needed to explain the verdict (per-channel numbers,
+event timestamps, confidence curves). The aggregate `score` in the report is a
+heuristic triage score, **not** a perceptual MOS — the benchmark leaderboard
+uses the raw metrics plus human ratings, never this number alone.
+
+---
+
+## 1. Loudness / true peak / LRA
+
+- **Integrated loudness**: ITU-R BS.1770-4. K-weighting (high-shelf + 38 Hz
+  high-pass), 400 ms blocks with 75 % overlap, absolute gate −70 LUFS,
+  relative gate −10 LU. **Channel powers are summed, not averaged** (two
+  identical channels are +3 dB, as specified).
+- **True peak**: 4× polyphase oversampling, dBTP.
+- **LRA**: 3 s short-term windows, 10th–95th percentile spread.
+
+Flags: `silent`, `very_quiet`, `too_loud`, `true_peak_over` (> −1 dBTP),
+`true_peak_clipping` (> 0 dBTP).
+
+Failure modes: BS.1770 is calibrated for programme material — a sparse clip
+with a few impacts reads very quiet even when the impacts are loud; gating does
+not fix that. True peak underestimates inter-sample peaks above ~20 kHz and in
+heavily clipped masters. Cross-clip loudness consistency is a
+**Mix & Production** concern, not a per-clip compliance test.
+
+---
+
+## 2. Bandwidth / spectral cliff
+
+Definition: the **first hard spectral cliff** (≥15 dB drop over 400 Hz, landing
+within ~35–60 dB of the dither floor) in [`1500 Hz`, `0.42 × fs`]. If no hard
+cliff exists, the 99.9 % energy roll-off is reported instead.
+
+Why not `peak − 40 dB`: music has a 1/f spectrum, so the peak is at 50–150 Hz
+and this rule reports 1.6–8 kHz even for full-band audio. Why not
+`floor + 12 dB`: lossy codecs leave a dither floor that can extend to 21 kHz
+even when the codec cut at 16 kHz.
+
+**Lossy-delivery policy** (important for API outputs):
+
+| Detected cutoff | Codec = AAC/MP3/Opus | Codec = lossless |
+|---|---|---|
+| < 12 kHz hard cliff | `bandwidth_limited` (model-side) | `narrowband` / `telephone_band` / `bandwidth_limited` |
+| 12 kHz – 0.45 fs | `codec_bandwidth_ceiling` (no penalty) | normal thresholds |
+| no cliff | `bandwidth_unverified` (no penalty) | `bandwidth_slightly_limited` if < 20 kHz |
+
+Failure modes: a 128 kbps AAC ceiling is **not** a model defect; without
+lossless delivery the model's own bandwidth cannot be recovered. Highly tonal
+material has no meaningful bandwidth.
+
+---
+
+## 3. Stereo width / balance
+
+- `ILD` = 20 log10(rms_L / rms_R).
+- `ICC` = zero-lag Pearson correlation of L and R.
+- `width` = 20 log10(rms_side / rms_mid), side=(L−R)/2, mid=(L+R)/2.
+- `dual_mono` = side energy below −60 dB relative to channels.
+- `near_dual_mono` = side/mid below −20 dB **or** ICC > 0.99 and width < −20 dB.
+
+Flags: `dual_mono`, `near_dual_mono`, `channel_imbalance` (|ILD| > 6 dB),
+`anti_correlated_channels` (ICC < −0.3), `mono_source`.
+
+Failure modes: naturally wide/decorrelated stereo has low ICC and is not a
+defect — the flags are about **collapse** and **imbalance**, not narrowness.
+Perfectly centred mono delivered as two identical channels is flagged on
+purpose. Do not run this on ambisonic/binaural content.
+
+---
+
+## 4. Phase / mono compatibility / DC
+
+- **Mono sum loss** = 10 log10(P_mono / P_ref), where
+  `P_ref = (P_L + P_R) / 2`. Uncoded, fully decorrelated stereo loses ≈3 dB
+  when summed (normal physics); identical channels lose 0 dB; anti-phase loses
+  everything.
+- **Polarity inversion** when broadband ICC < −0.3.
+- **DC offset** when |mean| > 0.01.
+- Per-band IPD (inter-channel phase difference) and vector strength in
+  100–500 / 500–2000 / 2000–8000 Hz are reported as evidence, not thresholds.
+
+Flags: `mono_compatibility_loss` (< −6 dB), `mono_incompatible` (< −10 dB or
+−inf), `polarity_inverted`, `dc_offset`.
+
+Failure modes: a legitimately very wide mix can lose ~3 dB in mono; we only
+flag beyond 6 dB. The metric measures waveform/phase evidence, not
+"phase distortion" in the abstract — without a reference there is no unique
+answer. **Envelope/amplitude metrics are structurally blind to phase**; this is
+why the phase block exists at all.
+
+---
+
+## 5. Artifacts: clipping, dropouts, hum, transients
+
+- **Clipping**: fraction of samples at |x| ≥ 0.999, longest run, number of runs
+  ≥ 3 samples. Flags `clipping` (ratio > 1e-5 or run ≥ 3).
+- **Silence vs dropout**: a dropout is a **short (≤0.25 s), steep hole inside
+  otherwise continuous content** (pre/post levels > −40 dBFS, minimum
+  < −55 dBFS). Longer/gradual silences are reported as `silence_gaps`
+  (informational only) — musical rests are not damage. This distinction came
+  from real MAGI-2 outputs.
+- **Hum**: 50/60 Hz peak ≥15 dB over neighbours **and** a 2× harmonic ≥8 dB.
+- **Transients**: high-frequency envelope outlier rate; only flagged above
+  20 events/s (dense percussion would otherwise false-positive).
+
+Flags: `clipping`, `internal_dropout`, `leading_silence` (> 0.5 s),
+`trailing_silence` (> 0.5 s), `mains_hum`, `transient_artifacts`.
+
+---
+
+## 6. Spectral stripe / banding
+
+Two patterns, both reported as **warnings**:
+
+1. **Narrowband stripes** (`spectral_stripe`): a fixed-frequency peak that is
+   ≥8 dB above its local spectral neighbourhood, narrow (<400 Hz), present for
+   most of the clip, and **not** a harmonic of a lower peak. Typical cause:
+   electronic whine, aliasing, a stuck oscillator.
+2. **HF texture descriptor** (`spectral_banding` in `details`, **never a
+   flag**): reports narrowband peaks (frequency, width, excess, recurrence,
+   harmonic flag), periodic 6–16 kHz envelope modulation (0.15–0.8 s), and HF
+   noise flatness, then classifies the pattern as `modulated_hf_bed`,
+   `narrowband_tones`, or `none` with severity `info`. A synthetic ambient pad
+   can show exactly the same "periodic HF modulation" as a buzz; only
+   listening can decide whether it is a stylistic bed or an artefact. Real
+   example: MAGI-2's 16.9 s clip was initially read as "electric noise" and a
+   human corrected it to an intentional, slightly plastic HF ambient bed — now
+   treated as a **Timbre / Naturalness** descriptor, not a defect.
+
+Failure modes: a held drone, cymbals, applause or a repeated note can trigger
+the same patterns; harmonic checks only test f/2 and f/3. **Never score these
+as model defects without listening.** The value is the candidate frequencies
+and periods, which point a human at the right 200 ms of audio.
+
+---
+
+## 7. Audio-visual sync (onset × motion)
+
+- Audio onset envelope: spectral flux at 100 Hz (log1p compression, half-wave
+  rectified difference).
+- Visual motion energy: mean absolute inter-frame difference of 64×64 gray
+  frames, resampled to 100 Hz.
+- Search lags in ±500 ms, Pearson correlation at each lag, take the peak;
+  parabolic interpolation for sub-frame offset. **Positive = audio is late.**
+- **Reliability gate**: confidence ≥ 0.25 **and** z-score ≥ 5 **and** both
+  signals active. Below the gate the offset is *not* reported as a defect —
+  only `sync_low_confidence`.
+
+Failure modes (real, measured): cuts, whip pans, light changes and camera
+motion create motion peaks with no sound; music/ambience without strong
+audio-visual event correspondence produces near-zero correlation (all four
+MAGI-2 demo clips were low-confidence). Quantitative screening only works for
+foley/impacts/speech with clear visual events; music/ambience need DeSync
+(Synchformer) or event-level/semantic methods, and **every sync number must
+carry a confidence**.
+
+---
+
+## 8. What is intentionally missing in v0.1
+
+- No perceptual MOS model (DNSMOS/UTMOS are speech-domain; AudioBox/MuQ-Eval
+  are optional benchmark-layer add-ons, not core QC).
+- No lip-sync (SyncNet) yet — planned as an optional T1 metric for speech
+  subsets.
+- No spatial-audio direction/DOA analysis — needs known source geometry or a
+  reference; planned for the stereo benchmark track.
+- No distribution metrics (FAD/KAD): they need reference sets and are not
+  per-clip screening tools.

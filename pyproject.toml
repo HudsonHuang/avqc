@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "avqc"
+version = "0.1.0"
+description = "Audio-Video Quality Control: interpretable, CPU-only sync and audio-quality metrics for AV datasets and generated clips."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Zhongyi Huang" }]
+keywords = ["audio", "video", "quality-control", "audio-visual-sync", "benchmark", "evaluation"]
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "soundfile>=0.12", "matplotlib>=3.7"]
+gpu = ["torch>=2.0"]
+resample = ["librosa>=0.10"]
+
+[project.scripts]
+avqc = "avqc.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/HudsonHuang/avqc"
+Repository = "https://github.com/HudsonHuang/avqc"
+
+[tool.setuptools.packages.find]
+include = ["avqc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

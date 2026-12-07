@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+reports/
+report/
+report-*/
+examples/magi2/
+examples/sample/*.mp4
+docs/figs/
+*.mp4
+*.wav

@@ -1,0 +1,23 @@
+{
+  "00_clean.mp4": [],
+  "01_dual_mono.mp4": [
+    "near_dual_mono"
+  ],
+  "02_bandwidth_7k5.mp4": [
+    "bandwidth_limited"
+  ],
+  "03_clipping.mp4": [
+    "clipping",
+    "true_peak_clipping"
+  ],
+  "04_offset_250ms.mp4": [
+    "sync_offset_severe"
+  ],
+  "05_polarity_inverted.mp4": [
+    "polarity_inverted",
+    "mono_compatibility_loss"
+  ],
+  "06_dropout.mp4": [
+    "internal_dropout"
+  ]
+}
