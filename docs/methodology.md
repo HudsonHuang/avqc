@@ -210,13 +210,10 @@ The screening score is reported as three numbers: `score` (total),
 0 = no AV defect).  Only `sync_offset_severe` (15), `sync_offset_large` (8),
 `sync_low_confidence` (0) and `no_video` (0) belong to the AV side.
 
-**Current limitation:** `sync_low_confidence` weighs 0, and AI-generated
-music/ambience clips almost always land below the sync confidence gate.  As a
-result `score_av` is 0 for essentially every generative-model clip — the AV
-dimension has no discriminative power on this data.  Fixing this needs a
-better sync estimator (DeSync/Synchformer, or event-level matching), **not a
-reweighting**: raising the penalty would just punish clips whose sync cannot
-be measured at all.
+**Current limitation:** `sync_low_confidence` weighs 0 and AI-generated clips
+rarely clear the confidence gate, so `score_av` is 0 for essentially every
+generative-model clip.  **待换模型**：同步估计器会替换，本阶段不在这里花力气，
+也不调权重（调权重只会惩罚测不出来的片段）。
 
 ## 8. What is intentionally missing in v0.1
 
