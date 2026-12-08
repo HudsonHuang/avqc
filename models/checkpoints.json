@@ -21,5 +21,13 @@
   "source": "derived from ModelScope stabilityai/stable-audio-3-medium (9.2 GB combined DiT+codec); only the contiguous pretransform.model.* byte span (3,409,? tensors=472) was fetched via HTTP Range and re-packed. Code: jsdelivr Stability-AI/stable-audio-3 (github.com unreachable).",
   "extraction": "scripts/sa3_extract_codec.py extract",
   "verified_at": "2026-12-08"
+ },
+ "encodec48k": {
+  "path": "models/encodec48k/model.safetensors",
+  "bytes": 76291152,
+  "md5": "e553313e31b85aa2bc3b456b6f1c77dc",
+  "source": "ModelScope facebook/encodec_48khz (transformers format), downloaded 2026-12-08 for the 48 kHz tier",
+  "structure": "joint stereo (encoder.layers.0.conv.weight [32,2,7]), 16 quantizers, codebook 1024",
+  "verified_at": "2026-12-08"
  }
 }
