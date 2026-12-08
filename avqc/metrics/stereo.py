@@ -27,7 +27,18 @@ import numpy as np
 
 from ..types import MetricResult
 
-__all__ = ["stereo_stats", "measure_stereo"]
+__all__ = [
+    "stereo_stats",
+    "measure_stereo",
+    "ild_per_band",
+    "ipd_per_band",
+    "interchannel_coherence_per_band",
+    "mid_side_snr",
+    "itd_lag",
+    "align_pair",
+    "band_label",
+    "duplex_group",
+]
 
 
 def stereo_stats(audio: np.ndarray) -> dict:
@@ -97,3 +108,375 @@ def measure_stereo(audio: np.ndarray, fs: int = 0, **_) -> MetricResult:
     if stats["icc"] < -0.3:
         result.flag("anti_correlated_channels")
     return result
+
+
+# ---------------------------------------------------------------------------
+# Band-resolved inter-channel analysis (ILD / IPD / coherence / mid-side / ITD)
+# ---------------------------------------------------------------------------
+#
+# Definitions are frozen here so every report quotes the same numbers:
+#
+# * STFT: NFFT=2048, Hann, hop=512, per channel -> X[c, frame, bin].
+# * Frame gate: only reference frames whose full-band energy is within 50 dB of
+#   the loudest reference frame are used.  The gate comes from the *reference*
+#   alone, so reference and reconstruction are scored on the same frames even
+#   when the reconstruction is silent somewhere.
+# * Band set: eight octave-ish bands from 62.5 Hz to 14 kHz.
+# * ILD per frame/band: 10*log10(PL/PR) in dB, PL/PR being the band powers of
+#   left and right.
+# * IPD per frame/band: angle of the band-summed cross-spectrum L*conj(R).
+#   This is a *single complex number per frame per band*, so it is only
+#   meaningful where the two channels are coherent.  Coherence is
+#   |C| / sqrt(PL*PR); IPD statistics are coherence-weighted, and when the
+#   mean coherence over the gated frames is below ``min_coherence`` (0.5) the
+#   angle fields are returned as NaN with status "low_coherence".  A low
+#   coherence means the two channels are nearly independent in that band and
+#   the angle is noise: reporting a plausible-looking mean here would be a
+#   fabricated measurement (H3's 4-8 kHz band sits at coherence 0.42).
+# * ITD: relative delay between the left and right channel, from the peak of
+#   the cross-correlation, in microseconds.  A change in ITD between reference
+#   and reconstruction is a stereo-image shift.
+# * mid/side SNR: mid=(L+R), side=(L-R), SNR of each against its own
+#   reference.  The side channel carries the stereo content, so a mid/side
+#   gap is the signature of a codec that models the mono sum well and the
+#   difference poorly.
+
+STFT_NFFT = 2048
+STFT_HOP = 512
+FRAME_GATE_DB = -50.0
+BANDS = (
+    (62.5, 125.0),
+    (125.0, 250.0),
+    (250.0, 500.0),
+    (500.0, 1000.0),
+    (1000.0, 2000.0),
+    (2000.0, 4000.0),
+    (4000.0, 8000.0),
+    (8000.0, 14000.0),
+)
+MIN_FRAMES = 8
+MIN_COHERENCE = 0.5
+
+
+def band_label(lo: float, hi: float) -> str:
+    return f"{lo:g}-{hi:g}"
+
+
+def duplex_group(lo: float, hi: float) -> str:
+    """Classify a band by which cue dominates (duplex theory).
+
+    Below ~1.5 kHz interaural time differences dominate localisation; above it
+    interaural level differences dominate.  The 1-2 kHz band straddles the
+    crossover, so it is reported separately instead of being forced into one
+    group -- mixing the two cues into one "phase error" number is exactly the
+    mistake this split exists to prevent.
+    """
+    center = (lo + hi) / 2.0
+    if center < 1000.0:
+        return "itd"
+    if center > 2000.0:
+        return "ild"
+    return "transition"
+
+
+def _stft_stereo(audio: np.ndarray) -> np.ndarray:
+    """[2, N] time-domain -> [2, T, F] complex STFT."""
+    x = np.asarray(audio, dtype=np.float64)
+    if x.shape[0] < 2:
+        raise ValueError("band stereo metrics need at least 2 channels")
+    window = np.hanning(STFT_NFFT)
+    frames = 1 + (x.shape[1] - STFT_NFFT) // STFT_HOP
+    if frames < 1:
+        raise ValueError("audio shorter than one STFT frame")
+    idx = np.arange(STFT_NFFT)[None, :] + STFT_HOP * np.arange(frames)[:, None]
+    return np.fft.rfft(x[:2, idx] * window, axis=-1)
+
+
+def _frame_gate(X_ref: np.ndarray) -> np.ndarray:
+    energy = np.sum(np.abs(X_ref) ** 2, axis=(0, 2))
+    if energy.size == 0 or energy.max() <= 0:
+        return np.zeros(energy.shape, dtype=bool)
+    return energy > energy.max() * 10.0 ** (FRAME_GATE_DB / 10.0)
+
+
+def _band_frames(X: np.ndarray, freqs: np.ndarray, lo: float, hi: float) -> tuple:
+    m = (freqs >= lo) & (freqs < hi)
+    if m.sum() < 2:
+        return None
+    L = X[0][:, m]
+    R = X[1][:, m]
+    pl = np.sum(np.abs(L) ** 2, axis=1)
+    pr = np.sum(np.abs(R) ** 2, axis=1)
+    cross = np.sum(L * np.conj(R), axis=1)
+    coh = np.abs(cross) / np.sqrt(pl * pr + 1e-30)
+    ild = 10.0 * np.log10((pl + 1e-30) / (pr + 1e-30))
+    ipd = np.angle(cross)
+    return ild, ipd, coh
+
+
+def _weighted_circ_mean(angle: np.ndarray, weight: np.ndarray) -> float:
+    z = np.sum(weight * np.exp(1j * angle))
+    return float(np.angle(z))
+
+
+def _weighted_circ_std_deg(angle: np.ndarray, weight: np.ndarray) -> float:
+    r = np.abs(np.sum(weight * np.exp(1j * angle))) / max(float(np.sum(weight)), 1e-30)
+    r = float(min(max(r, 1e-12), 1.0))
+    return float(np.degrees(np.sqrt(-2.0 * np.log(r))))
+
+
+def _wrap_deg(angle_rad: np.ndarray) -> np.ndarray:
+    return np.degrees(np.angle(np.exp(1j * angle_rad)))
+
+
+def _ipd_tv(ipd_ref: np.ndarray, ipd_rec: np.ndarray, weight: np.ndarray) -> float:
+    bins = np.linspace(-180.0, 180.0, 37)
+    h_ref, _ = np.histogram(np.degrees(ipd_ref), bins=bins, weights=weight)
+    h_rec, _ = np.histogram(np.degrees(ipd_rec), bins=bins, weights=weight)
+    if h_ref.sum() <= 0 or h_rec.sum() <= 0:
+        return float("nan")
+    return float(0.5 * np.abs(h_ref / h_ref.sum() - h_rec / h_rec.sum()).sum())
+
+
+def _prepare_pair(ref: np.ndarray, rec: np.ndarray) -> tuple:
+    ref = np.asarray(ref, dtype=np.float64)
+    rec = np.asarray(rec, dtype=np.float64)
+    if ref.ndim != 2 or rec.ndim != 2:
+        raise ValueError("ref/rec must be [channels, samples]")
+    if ref.shape[0] < 2 or rec.shape[0] < 2:
+        raise ValueError("ref/rec need 2 channels; band stereo metrics are undefined for mono")
+    n = min(ref.shape[1], rec.shape[1])
+    return ref[:, :n], rec[:, :n]
+
+
+def ild_per_band(ref: np.ndarray, rec: np.ndarray, sr: int, bands=BANDS) -> dict:
+    """Per-band inter-channel level difference (dB), reference vs reconstruction.
+
+    ``bias`` is mean(ILD_rec) - mean(ILD_ref) in dB (positive = reconstruction
+    makes the left side louder); ``mae`` is the mean absolute frame error;
+    ``std_ratio`` is the frame-to-frame standard deviation ratio (dynamics of
+    the level difference: 1.0 keeps it, < 1 flattens it).
+    """
+    ref, rec = _prepare_pair(ref, rec)
+    X_ref, X_rec = _stft_stereo(ref), _stft_stereo(rec)
+    frames = min(X_ref.shape[1], X_rec.shape[1])
+    X_ref, X_rec = X_ref[:, :frames], X_rec[:, :frames]
+    freqs = np.fft.rfftfreq(STFT_NFFT, 1.0 / sr)
+    gate = _frame_gate(X_ref)
+    out = {}
+    for lo, hi in bands:
+        rf = _band_frames(X_ref, freqs, lo, hi)
+        cf = _band_frames(X_rec, freqs, lo, hi)
+        if rf is None or cf is None:
+            continue
+        ild_r, _, _ = rf
+        ild_c, _, _ = cf
+        g = gate & np.isfinite(ild_r) & np.isfinite(ild_c)
+        if int(g.sum()) < MIN_FRAMES:
+            out[band_label(lo, hi)] = {
+                "bias_db": float("nan"), "mae_db": float("nan"),
+                "std_ref_db": float("nan"), "std_rec_db": float("nan"),
+                "std_ratio": float("nan"), "frames": int(g.sum()),
+                "status": "insufficient_frames", "duplex": duplex_group(lo, hi),
+            }
+            continue
+        bias = float(np.mean(ild_c[g]) - np.mean(ild_r[g]))
+        mae = float(np.mean(np.abs(ild_c[g] - ild_r[g])))
+        std_r = float(np.std(ild_r[g]))
+        std_c = float(np.std(ild_c[g]))
+        std_ratio = float(std_c / std_r) if std_r > 0.01 else float("nan")
+        out[band_label(lo, hi)] = {
+            "bias_db": bias, "mae_db": mae, "std_ref_db": std_r,
+            "std_rec_db": std_c, "std_ratio": std_ratio, "frames": int(g.sum()),
+            "status": "ok", "duplex": duplex_group(lo, hi),
+        }
+    return out
+
+
+def ipd_per_band(ref: np.ndarray, rec: np.ndarray, sr: int, bands=BANDS,
+                 min_coherence: float = MIN_COHERENCE) -> dict:
+    """Per-band inter-channel phase difference (degrees), coherence weighted.
+
+    The per-frame IPD is ``angle(sum L*conj(R))`` over the band; its statistics
+    are only meaningful when the channels are coherent.  When the mean
+    reference coherence over the gated frames is below ``min_coherence`` the
+    angle fields are NaN and ``status`` is ``"low_coherence"``; the raw
+    unwrapped diagnostics are still returned under ``raw_bias_deg`` /
+    ``raw_mae_deg`` so a report can say "unavailable, coherence 0.42" instead
+    of printing a fake angle.  ``tv`` is the total-variation distance between
+    the coherence-weighted IPD histograms of reference and reconstruction.
+    """
+    ref, rec = _prepare_pair(ref, rec)
+    X_ref, X_rec = _stft_stereo(ref), _stft_stereo(rec)
+    frames = min(X_ref.shape[1], X_rec.shape[1])
+    X_ref, X_rec = X_ref[:, :frames], X_rec[:, :frames]
+    freqs = np.fft.rfftfreq(STFT_NFFT, 1.0 / sr)
+    gate = _frame_gate(X_ref)
+    out = {}
+    for lo, hi in bands:
+        rf = _band_frames(X_ref, freqs, lo, hi)
+        cf = _band_frames(X_rec, freqs, lo, hi)
+        if rf is None or cf is None:
+            continue
+        _, ipd_r, coh_r = rf
+        _, ipd_c, coh_c = cf
+        g = gate & np.isfinite(ipd_r) & np.isfinite(ipd_c) & np.isfinite(coh_r)
+        n = int(g.sum())
+        base = {"frames": n, "duplex": duplex_group(lo, hi)}
+        if n < MIN_FRAMES:
+            out[band_label(lo, hi)] = {**base, "status": "insufficient_frames",
+                                       "coherence_ref": float("nan"),
+                                       "coherence_rec": float("nan"),
+                                       "bias_deg": float("nan"), "mae_deg": float("nan"),
+                                       "std_ref_deg": float("nan"), "std_rec_deg": float("nan"),
+                                       "std_ratio": float("nan"), "tv": float("nan"),
+                                       "raw_bias_deg": float("nan"), "raw_mae_deg": float("nan")}
+            continue
+        w = np.maximum(coh_r[g], 1e-6)
+        mean_coh_ref = float(np.mean(coh_r[g]))
+        mean_coh_rec = float(np.mean(coh_c[g]))
+        bias = _weighted_circ_mean(ipd_c[g], w) - _weighted_circ_mean(ipd_r[g], w)
+        bias_wrapped = np.degrees(np.angle(np.exp(1j * bias)))
+        dphi = np.abs(_wrap_deg(ipd_c[g] - ipd_r[g]))
+        mae = float(np.sum(dphi * w) / w.sum())
+        std_r = _weighted_circ_std_deg(ipd_r[g], w)
+        std_c = _weighted_circ_std_deg(ipd_c[g], w)
+        std_ratio = float(std_c / std_r) if std_r > 1.0 else float("nan")
+        tv = _ipd_tv(ipd_r[g], ipd_c[g], w)
+        reliable = bool(mean_coh_ref >= min_coherence and mean_coh_rec >= min_coherence)
+        if reliable:
+            entry = {**base, "status": "ok", "coherence_ref": mean_coh_ref,
+                     "coherence_rec": mean_coh_rec, "bias_deg": bias_wrapped,
+                     "mae_deg": mae, "std_ref_deg": std_r, "std_rec_deg": std_c,
+                     "std_ratio": std_ratio, "tv": tv,
+                     "raw_bias_deg": bias_wrapped, "raw_mae_deg": mae}
+        else:
+            entry = {**base, "status": "low_coherence", "coherence_ref": mean_coh_ref,
+                     "coherence_rec": mean_coh_rec, "bias_deg": float("nan"),
+                     "mae_deg": float("nan"), "std_ref_deg": float("nan"),
+                     "std_rec_deg": float("nan"), "std_ratio": float("nan"),
+                     "tv": float("nan"), "raw_bias_deg": bias_wrapped, "raw_mae_deg": mae}
+        out[band_label(lo, hi)] = entry
+    return out
+
+
+def interchannel_coherence_per_band(audio: np.ndarray, sr: int, bands=BANDS) -> dict:
+    """Mean magnitude-squared inter-channel coherence per band for one signal.
+
+    Coherence is ``|L*conj(R)| / sqrt(PL*PR)`` per frame, averaged over frames
+    within 50 dB of the loudest frame.  ``1.0`` means the channels are
+    identical in that band; near ``0`` means two independent signals, where
+    IPD carries no information.
+    """
+    audio = np.asarray(audio, dtype=np.float64)
+    if audio.ndim != 2 or audio.shape[0] < 2:
+        raise ValueError("coherence needs a stereo signal")
+    X = _stft_stereo(audio)
+    freqs = np.fft.rfftfreq(STFT_NFFT, 1.0 / sr)
+    gate = _frame_gate(X)
+    out = {}
+    for lo, hi in bands:
+        bf = _band_frames(X, freqs, lo, hi)
+        if bf is None:
+            continue
+        _, _, coh = bf
+        g = gate & np.isfinite(coh)
+        out[band_label(lo, hi)] = {
+            "coherence": float(np.mean(coh[g])) if g.sum() else float("nan"),
+            "frames": int(g.sum()),
+        }
+    return out
+
+
+def mid_side_snr(ref: np.ndarray, rec: np.ndarray) -> dict:
+    """SNR of the mid (L+R) and side (L-R) signals, plus their gap.
+
+    The side signal is where stereo content lives.  A codec that preserves the
+    mono sum but not the difference shows a large ``gap_db`` even when the
+    waveform SNR of the individual channels looks acceptable.
+    """
+    ref, rec = _prepare_pair(ref, rec)
+    mid_ref, mid_rec = ref[0] + ref[1], rec[0] + rec[1]
+    side_ref, side_rec = ref[0] - ref[1], rec[0] - rec[1]
+
+    def snr(a: np.ndarray, b: np.ndarray) -> float:
+        signal = float(np.sum(a * a))
+        noise = float(np.sum((a - b) ** 2))
+        return float(10.0 * np.log10((signal + 1e-30) / (noise + 1e-30)))
+
+    mid = snr(mid_ref, mid_rec)
+    side = snr(side_ref, side_rec)
+    return {
+        "mid_snr_db": round(mid, 4),
+        "side_snr_db": round(side, 4),
+        "gap_db": round(mid - side, 4),
+        "n_samples": int(ref.shape[1]),
+    }
+
+
+def _channel_lag(a: np.ndarray, b: np.ndarray, max_lag_samples: int) -> dict:
+    n = 1 << int(np.ceil(np.log2(a.shape[0] + b.shape[0])))
+    corr = np.fft.irfft(np.fft.rfft(b, n) * np.conj(np.fft.rfft(a, n)), n)
+    lags = np.concatenate([np.arange(max_lag_samples + 1),
+                           np.arange(-max_lag_samples, 0)])
+    vals = np.concatenate([corr[: max_lag_samples + 1], corr[-max_lag_samples:]])
+    if vals.size == 0:
+        return {"lag_samples": 0, "confidence": 0.0}
+    k = int(np.argmax(vals))
+    peak = float(vals[k])
+    energy = float(np.sqrt(np.sum(a * a) * np.sum(b * b)) + 1e-30)
+    return {"lag_samples": int(lags[k]), "confidence": float(peak / energy)}
+
+
+def itd_lag(ref: np.ndarray, rec: np.ndarray, sr: int, max_lag_ms: float = 20.0) -> dict:
+    """Left/right relative delay in microseconds, reference vs reconstruction.
+
+    Sign: positive means the right channel lags the left.  ``delta_us`` is
+    reconstruction minus reference; a non-zero delta is a stereo-image shift
+    (the sound source moved).  Resolution is one sample (``1/sr``); the
+    ``confidence`` is the normalised cross-correlation peak, and ``status`` is
+    ``"weak"`` below 0.2 where the delay should not be trusted.
+    """
+    ref, rec = _prepare_pair(ref, rec)
+    max_lag = int(round(max_lag_ms * 1e-3 * sr)) + 1
+    lag_ref = _channel_lag(ref[0], ref[1], max_lag)
+    lag_rec = _channel_lag(rec[0], rec[1], max_lag)
+    to_us = 1e6 / float(sr)
+    delta = lag_rec["lag_samples"] - lag_ref["lag_samples"]
+    status = "ok" if min(lag_ref["confidence"], lag_rec["confidence"]) >= 0.2 else "weak"
+    return {
+        "lag_ref_us": round(lag_ref["lag_samples"] * to_us, 2),
+        "lag_rec_us": round(lag_rec["lag_samples"] * to_us, 2),
+        "delta_us": round(delta * to_us, 2),
+        "lag_ref_samples": lag_ref["lag_samples"],
+        "lag_rec_samples": lag_rec["lag_samples"],
+        "confidence_ref": round(lag_ref["confidence"], 4),
+        "confidence_rec": round(lag_rec["confidence"], 4),
+        "status": status,
+    }
+
+
+def align_pair(ref: np.ndarray, rec: np.ndarray, sr: int, max_lag_ms: float = 150.0):
+    """Align ``rec`` to ``ref`` by the lag of their mono sums.
+
+    Returns ``(ref_aligned, rec_aligned, info)``.  Round-trip decoders can add
+    a few samples of latency (analysis/synthesis filterbank delay); comparing
+    IPD without removing it would read a pure delay as a frequency-dependent
+    phase error.  ``info["lag_samples"]`` is positive when ``rec`` was late.
+    """
+    ref = np.asarray(ref, dtype=np.float64)
+    rec = np.asarray(rec, dtype=np.float64)
+    n = min(ref.shape[1], rec.shape[1])
+    ref, rec = ref[:, :n], rec[:, :n]
+    max_lag = int(round(max_lag_ms * 1e-3 * sr)) + 1
+    lag = _channel_lag(ref.mean(axis=0), rec.mean(axis=0), max_lag)["lag_samples"]
+    if lag > 0:
+        rec_aligned = rec[:, lag:]
+        ref_aligned = ref[:, : rec.shape[1] - lag]
+    elif lag < 0:
+        ref_aligned = ref[:, -lag:]
+        rec_aligned = rec[:, : ref.shape[1] + lag]
+    else:
+        ref_aligned, rec_aligned = ref, rec
+    n = min(ref_aligned.shape[1], rec_aligned.shape[1])
+    return ref_aligned[:, :n], rec_aligned[:, :n], {"lag_samples": int(lag)}

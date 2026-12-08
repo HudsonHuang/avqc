@@ -17,7 +17,15 @@ from .latent import (
 )
 from .loudness import measure_loudness
 from .phase import measure_phase
-from .stereo import measure_stereo
+from .stereo import (
+    align_pair,
+    ild_per_band,
+    interchannel_coherence_per_band,
+    ipd_per_band,
+    itd_lag,
+    measure_stereo,
+    mid_side_snr,
+)
 from .sync import measure_sync
 from .reconstruct import (
     compare_pair,
@@ -53,6 +61,12 @@ __all__ = [
     "measure_loudness",
     "measure_bandwidth",
     "measure_stereo",
+    "ild_per_band",
+    "ipd_per_band",
+    "interchannel_coherence_per_band",
+    "mid_side_snr",
+    "itd_lag",
+    "align_pair",
     "measure_phase",
     "measure_artifacts",
     "measure_sync",

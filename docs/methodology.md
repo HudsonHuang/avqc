@@ -232,6 +232,37 @@ distance at all — read `silent_frames_fraction` before trusting the number.
 
 These are **not** perceptual metrics and never enter the leaderboard score.
 
+### 7.6 Band-resolved stereo and phase (ILD / IPD / mid-side / ITD)
+
+Used for round-trip stereo evaluation; all live in `avqc/metrics/stereo.py`.
+
+- STFT 2048 Hann hop 512 per channel. Frames within 50 dB of the loudest
+  **reference** frame are kept; reference and reconstruction are scored on the
+  same frames.
+- `ild_per_band`: per band, `10·log10(PL/PR)` per frame; reports bias
+  (`mean(rec)-mean(ref)`), MAE, per-signal frame σ and their ratio (does the
+  reconstruction keep the *dynamics* of the level difference?).
+- `ipd_per_band`: per band, per frame `angle(Σ L·conj(R))`, **coherence
+  weighted** circular statistics: bias, MAE, circular σ and ratio, and the
+  total-variation distance between the weighted IPD histograms.
+- `interchannel_coherence_per_band`: mean `|L·conj(R)|/sqrt(PL·PR)` per band.
+- `mid_side_snr`: SNR of `L+R` and `L-R` against their own reference, plus the
+  gap; the side channel carries the stereo content.
+- `itd_lag`: left/right delay from the cross-correlation peak, in µs, plus the
+  reconstruction-minus-reference delta (stereo image shift).
+
+**Failure modes.** Per-frame IPD is only meaningful where the channels are
+coherent: when the mean coherence of either signal is below 0.5 the angle
+fields are **NaN with `status: low_coherence`**, and a raw diagnostic is kept
+separately for debugging — a plausible-looking mean angle there would be
+fabricated. ITD resolution is one sample (31 µs at 32 kHz, 23 µs at 44.1 kHz)
+and it measures only the *difference* between channels, not absolute arrival
+time. The 8–14 kHz band is measured against a 16 kHz Nyquist for 32 kHz
+material, so its high-frequency numbers are not directly comparable with
+44.1 kHz material. Below ~1 kHz ITD dominates localisation and above ~1.5 kHz
+ILD does, so the two cues are reported per band and grouped, never fused into a
+single "phase error" number.
+
 ### Scoring split and a known AV blind spot
 
 The screening score is reported as three numbers: `score` (total),
