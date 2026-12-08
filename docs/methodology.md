@@ -4,9 +4,12 @@
 > failure modes before it is allowed to report a score.** Anything that cannot
 > say *why* it fired is a black box and does not belong here.
 
-Version: **v0.3** · 2026-12-08 · all analysis at the file's **native sample rate**
+Version: **v0.4** · 2026-12-09 · all analysis at the file's **native sample rate**
 (no implicit resampling; explicit resampling uses librosa/soxr when requested).
 
+> v0.4 (2026-12-09): stereo narrowing measured as a reference-relative quantity
+> (§7.9, `side_energy_ratio_db` in the package; not a flag yet); cross-product
+> summary table generator named in §0.5.
 > v0.3 (2026-12-08): reference-relative flags on the pair path (§7.8);
 > absolute bandwidth verdicts are replaced there by `bandwidth_pair`, and every
 > scored flag now declares a scope (relative / absolute).
@@ -56,7 +59,9 @@ values.
 - **Sample-size rule:** `n ≤ 2` is marked as "median not meaningful"; `n < 5` is
   flagged as small.  **Never pad the sample to make a median look stable** — an
   honest small-n row is better than a made-up distribution.
-- Generator: `scripts/summarize_products.py` (report.json + manifest → the table).
+- Generator: `scripts/summary_table.py` (round-trip cross-product table; every
+  number recomputed from the WAVs, one command rewrites JSON + markdown) and
+  `scripts/summarize_products.py` (report.json → per-product table).
 
 ## 1. Loudness / true peak / LRA
 
@@ -382,6 +387,34 @@ primary signal** and the pair score is a secondary, uncalibrated reference.
 rarely clear the confidence gate, so `score_av` is 0 for essentially every
 generative-model clip.  **待换模型**：同步估计器会替换，本阶段不在这里花力气，
 也不调权重（调权重只会惩罚测不出来的片段）。
+
+### 7.9 Stereo narrowing — measured, not yet a flag
+
+`avqc.metrics.stereo.side_energy_ratio(ref, rec)` reports the side-signal energy
+change from reference to decode (dB), the reference's own side content
+(`side_content_db`, side vs mid) and the side correlation.  It exists because
+the second stereo defect seen in round-trip evaluation is the **opposite** of
+decorrelation: the image is squeezed — side energy down — while the channels
+stay coherent.
+
+- Reference-relative by construction, so **pair path only**; a demo clip has no
+  reference side signal to compare against.
+- `status` removes the two cases where a ratio would be a fake number:
+  `no_side_content` (the reference is near dual mono; side energy < -60 dB re
+  mid) and `side_removed` (the decode has no side signal at all).  Both return
+  `None` instead of `-inf` or a noise-floor ratio.
+- Confound, measured on 40 pairs (H3 / SAO / SA3 / Encodec,
+  `data/fullmetrics/side_gap_analysis.json`): corr(side energy ratio, side
+  content) = **+0.04**, while corr(mid-side gap, side content) = **-0.74**.
+  The raw gap therefore cannot be compared across tracks; the energy ratio can.
+- Observed medians: Encodec 48k **-0.94 dB** (min -3.35, 5/10 below -1 dB);
+  H3 +0.52, SAO +0.34, SA3 -0.06 dB.  SA3's closest clip is -0.92 dB — only
+  0.08 dB of margin, on a single narrowing codec.
+- **Deliberately not a flag yet**: one narrowing codec is not a calibration set
+  and the margin is thin.  A future `stereo_narrowed` would need the form
+  `side_energy_ratio_db < -1.0` **and** `side_corr >= 0.6` (to exclude
+  decorrelation), with an explicitly uncalibrated weight.  Decision memo:
+  `docs/stereo-narrowing-analysis-2026-12-08.md`.
 
 ## 8. What is intentionally missing in v0.1
 

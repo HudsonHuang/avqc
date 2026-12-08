@@ -17,7 +17,7 @@
 | 腾讯混元 HunyuanVideo-Foley VAE | ✅ 1.49 GB | ✅（repo 有 encode/decode） | 48k / 2ch / 128d | ✅（配置 2ch） | **可做，推荐下一个** |
 | SAO Small（追加发现） | ❌ 仓库 gated（403） | 未核实 | 未核实 | 未核实 | 待授权后再评估 |
 | Encodec 48k（基线） | ✅ 76 MB，MIT | ✅（实测 header） | 48k / 2ch / 150 Hz×128d | ✅ | 可做（最快热身） |
-| DAC 44.1k（基线） | ✅ 306 MB，MIT | ✅（实测 header） | 44.1k / hop512→86.13 Hz / 1024d | 需实测 | 可做（第二基线） |
+| DAC 44.1k（基线） | ✅ 306 MB，MIT | ✅（实测 header） | 44.1k / hop512→86.13 Hz / 1024d | **实测单声道**（`encoder.conv1.weight [64,1,7]`） | 已跑（逐声道交付，见 `docs/summary-table-2026-12-09.md`） |
 | Mimi（基线） | ✅ 385 MB，CC-BY-4.0 | ✅（实测 header） | 24k / **mono** / 12.5 Hz×256d | ❌ 单声道 | 可做，但立体声指标不适用 |
 
 ---
@@ -73,7 +73,7 @@
 | 模型 | License | 权重 | encoder+decoder | 规格 | 备注 |
 |---|---|---|---|---|---|
 | Encodec 48k（`facebook/encodec_48khz`） | MIT | 76 MB（`model.safetensors`） | ✅ 实测：224 张量 = encoder 80 + decoder 80 + quantizer 64 | 48 kHz / **2ch** / 150 Hz（`upsampling_ratios[8,5,4,2]` 推得）× 128d | RVQ，码本 1024；连续 latent 在量化前 |
-| DAC 44.1k（`descript/dac_44khz`） | MIT | 306 MB | ✅ 实测：223 张量 = encoder.block 84 + decoder.block 84 + quantizer | 44.1 kHz / hop 512 → **86.13 Hz** × 1024d | 9 RVQ 码本 ×1024；config **没有 audio_channels 字段**，声道需实测 |
+| DAC 44.1k（`descript/dac_44khz`） | MIT | 306 MB | ✅ 实测：223 张量 = encoder.block 84 + decoder.block 84 + quantizer | 44.1 kHz / hop 512 → **86.13 Hz** × 1024d | 9 RVQ 码本 ×1024；config **没有 audio_channels 字段**，已从权重实测：`encoder.conv1.weight [64,1,7]` / `decoder.conv2.weight [1,96,7]` → **单声道 codec** |
 | Mimi（`kyutai/mimi`） | CC-BY-4.0 | 385 MB | ✅ 实测：350 张量 = encoder/decoder transformer + quantizer | 24 kHz / **mono** / 12.5 Hz × 256d | 单声道 → 立体声/相位指标不适用 |
 
 性质说明：这三个是**感知 codec**，不是生成模型的 VAE；拿来当「重建质量上界/下界」参照有价值，但结论要标明性质，别混进生成模型横评的主表。

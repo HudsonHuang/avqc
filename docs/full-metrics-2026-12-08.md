@@ -1,5 +1,8 @@
 # 重建音频的完整 AVQC 指标（H3 AudioVAE / SAO 1.0 VAE / SA3 SAME codec）
 
+> 本文只覆盖 32k/44.1k 的三家 VAE。**跨产品总表（含 Encodec 48k、Hunyuan、DAC 44.1k 基线）见
+> [`docs/summary-table-2026-12-09.md`](summary-table-2026-12-09.md)**，由 `scripts/summary_table.py` 一键重算。
+
 > 2026-12-08 · 评测工 · 对应 `docs/roundtrip-h3-vs-sao-2026-12-08.md`（重建指标）
 > 目的：重建指标只看波形/频谱保真，**完整指标看响度、带宽、立体声、相位、伪影**。这里只报数字和哪条没过，不下「谁更好」的结论。
 > 数据：MUSDB18-HQ 10 首子集，10 s 立体声，**统一 10–20 s 固定窗**；每家模型按自己的原生采样率测，口径不混。

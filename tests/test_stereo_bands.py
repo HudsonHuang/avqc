@@ -15,6 +15,7 @@ from avqc.metrics.stereo import (
     ipd_per_band,
     itd_lag,
     mid_side_snr,
+    side_energy_ratio,
 )
 
 SR = 32000
@@ -129,6 +130,42 @@ def test_mid_side_snr_catches_side_degradation():
     assert out["side_snr_db"] == pytest.approx(10 * np.log10(4.0), abs=0.1)
     assert out["mid_snr_db"] > 30.0
     assert out["gap_db"] > 25.0
+
+
+def test_side_energy_ratio_separates_narrowing_from_decorrelation():
+    n = 4 * SR
+    rng = np.random.default_rng(20)
+    mid = rng.standard_normal(n)
+    side = rng.standard_normal(n)
+    ref = stereo(mid + side, mid - side)
+    # narrowing: side kept, energy halved -> -6.02 dB, correlation stays high
+    narrowed = stereo(mid + 0.5 * side, mid - 0.5 * side)
+    out = side_energy_ratio(ref, narrowed)
+    assert out["status"] == "ok"
+    assert out["side_energy_ratio_db"] == pytest.approx(10 * np.log10(0.25), abs=0.1)
+    assert out["side_corr"] > 0.99
+    # decorrelation: side energy preserved, waveform unrelated -> ~0 dB, low corr
+    other = np.random.default_rng(21).standard_normal(n)
+    spread = stereo(mid + other, mid - other)
+    out2 = side_energy_ratio(ref, spread)
+    assert abs(out2["side_energy_ratio_db"]) < 1.0
+    assert abs(out2["side_corr"]) < 0.1
+
+
+def test_side_energy_ratio_is_unavailable_for_dual_mono_and_mono_refs():
+    n = 2 * SR
+    mid = noise(n, 22)
+    side = noise(n, 23)
+    ref = stereo(mid + side, mid - side)
+    dual = stereo(mid, mid)
+    out = side_energy_ratio(ref, dual)
+    assert out["status"] == "side_removed"
+    assert out["side_energy_ratio_db"] is None
+    # reference itself has no side content -> ratio would be noise, not a number
+    mono_ref = stereo(mid, mid)
+    out2 = side_energy_ratio(mono_ref, mono_ref)
+    assert out2["status"] == "no_side_content"
+    assert out2["side_energy_ratio_db"] is None
 
 
 def test_itd_lag_measures_channel_delay():

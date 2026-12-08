@@ -38,5 +38,14 @@
   "structure": "official DAC-VAE, continuous=True, mono (encoder in_channels=1, decoder out=1), latent 128d, hop 960 -> 50 Hz, 371.59 M params",
   "load_method": "official dac_vae code (vendored, fetched via jsdelivr) + audiotools shim; torch.load(weights_only=True) -> DAC(**metadata.kwargs) -> load_state_dict(strict=True)",
   "verified_at": "2026-12-09"
+ },
+ "dac44k": {
+  "path": "models/dac44k/model.safetensors",
+  "bytes": 306507276,
+  "md5": "712c286865fc8388cfa08ed93d70265f",
+  "source": "HuggingFace descript/dac_44khz model.safetensors (fetched via hf-mirror 2026-12-09); config.json hop_length=512, 44.1 kHz, 9 codebooks x1024, hidden 1024",
+  "structure": "MONO codec: encoder.conv1.weight [64,1,7], decoder.conv2.weight [1,96,7]; stereo delivery = two independent per-channel encodes",
+  "license": "MIT",
+  "verified_at": "2026-12-09"
  }
 }

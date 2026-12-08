@@ -111,7 +111,7 @@ This is the project's quality bar: measure, then audit the measurement.
 
 ## Status
 
-- v0.1 metric library: implemented, 213 unit tests passing.
+- v0.1 metric library: implemented, 223 unit tests passing.
 - VAE round-trip (H3 AudioVAE vs SAO 1.0, common 32 kHz analysis rate):
   [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md).
 - Latent geometry hand-off, cross-VAE (H3 / SAO 1.0 / SA3 SAME): L2 norms,

@@ -421,6 +421,58 @@ def mid_side_snr(ref: np.ndarray, rec: np.ndarray) -> dict:
     }
 
 
+def side_energy_ratio(ref: np.ndarray, rec: np.ndarray, floor_db: float = -60.0) -> dict:
+    """Side-signal energy change from reference to reconstruction, in dB.
+
+    This is the reference-relative quantity that separates **narrowing** from
+    **decorrelation**: a narrowed stereo image keeps the side waveform
+    correlated with the reference but shrinks its energy
+    (``side_energy_ratio_db`` negative, ``side_corr`` high), while a
+    decorrelated image keeps the energy but loses the correlation.
+
+    ``status`` distinguishes the two cases where a ratio is not meaningful:
+
+    * ``no_side_content`` — the reference itself is (near) dual mono, i.e. its
+      side energy is more than ``floor_db`` below its mid energy.  A ratio
+      against almost no side signal would only report the noise floor.
+    * ``side_removed`` — the reference has a side signal but the decode has
+      none at all (mono duplicated to stereo).  The ratio is returned as
+      ``None`` instead of ``-inf``.
+    * ``ok`` — both signals carry side information.
+
+    The gap between mid and side SNR is *not* used here on purpose: it depends
+    on how much stereo content the material has (corr(gap, side content)
+    ≈ −0.74 on the 40-pair calibration set), so it cannot be compared across
+    tracks; the energy ratio has corr ≈ 0.04.
+    """
+    ref, rec = _prepare_pair(ref, rec)
+    mid_ref, side_ref = ref[0] + ref[1], ref[0] - ref[1]
+    mid_rec, side_rec = rec[0] + rec[1], rec[0] - rec[1]
+
+    def rms(x: np.ndarray) -> float:
+        return float(np.sqrt(np.mean(x * x)) + 1e-30)
+
+    side_content_db = 10.0 * np.log10((rms(side_ref) ** 2) / (rms(mid_ref) ** 2))
+    out = {
+        "mid_ref_rms": round(rms(mid_ref), 6),
+        "side_ref_rms": round(rms(side_ref), 6),
+        "side_content_db": round(side_content_db, 4),
+        "side_energy_ratio_db": None,
+        "side_corr": None,
+        "status": "ok",
+    }
+    if side_content_db < floor_db:
+        out["status"] = "no_side_content"
+        return out
+    if rms(side_rec) <= 1e-12:
+        out["status"] = "side_removed"
+        return out
+    out["side_energy_ratio_db"] = round(10.0 * np.log10((rms(side_rec) ** 2) / (rms(side_ref) ** 2)), 4)
+    if float(np.std(side_ref)) > 1e-12 and float(np.std(side_rec)) > 1e-12:
+        out["side_corr"] = round(float(np.corrcoef(side_ref, side_rec)[0, 1]), 4)
+    return out
+
+
 def _channel_lag(a: np.ndarray, b: np.ndarray, max_lag_samples: int) -> dict:
     n = 1 << int(np.ceil(np.log2(a.shape[0] + b.shape[0])))
     corr = np.fft.irfft(np.fft.rfft(b, n) * np.conj(np.fft.rfft(a, n)), n)
