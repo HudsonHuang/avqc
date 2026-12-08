@@ -57,6 +57,19 @@ ENCODERS = {
         "sampling": "10 MUSDB tracks x 10 s (20% offset); left/right encoded independently "
         "-> 400 frames per channel per track = 8000 vectors",
     },
+    "sa3_same": {
+        "name": "Stable Audio 3 SAME codec (medium)",
+        "kind": "sa3",
+        "checkpoint_dir": "data/sa3",
+        "checkpoint_file": "same_codec.safetensors",
+        "cache_dir": "data/latents_sa3",
+        "native_sample_rate": 44100,
+        "hop_length": 4096,
+        "latent_dim": 256,
+        "channel_mode": "stereo",
+        "sampling": "10 MUSDB tracks x 10 s (20% offset); stereo codec -> 108 frames per track "
+        "= 1080 vectors",
+    },
     "sao_1_0_vae": {
         "name": "Stable Audio Open 1.0 VAE",
         "kind": "sao",
@@ -75,16 +88,6 @@ ENCODERS = {
 #: models that were checked but cannot be measured; kept in the report so the
 #: gap is visible instead of silently missing.
 UNAVAILABLE = {
-    "sa3": {
-        "name": "Stable Audio 3 (SA3) / SAME autoencoder",
-        "status": "unavailable",
-        "reason": "checked 2026-12-08: huggingface.co times out from this machine; the only reachable "
-        "SA3 weights are modelscope stabilityai/stable-audio-3-medium, a single 9.2 GB combined "
-        "checkpoint (DiT + SAME codec) with no separate codec file and no local loader code. "
-        "Pulling 9.2 GB to extract one codec would be forcing the number, so it is marked "
-        "unavailable instead.",
-        "what_would_unblock": "a standalone SAME codec checkpoint plus stable-audio-3 loader code",
-    },
     "step_audio_tokenizer": {
         "name": "Step-Audio 2 speech tokenizer",
         "status": "unavailable",
@@ -113,6 +116,37 @@ def load_encoder(spec: dict):
         from h3vae2.minimax_h3_audio_vae import MiniMaxH3AudioVAE
 
         return MiniMaxH3AudioVAE.from_pretrained(os.path.join(ROOT, spec["checkpoint_dir"])).model
+    if spec["kind"] == "sa3":
+        sys.path.insert(0, os.path.join(ROOT, "vendor/sa3"))
+        from safetensors.torch import load_file
+        from stable_audio_3.models.autoencoders import AudioAutoencoder, SAMEDecoder, SAMEEncoder
+        from stable_audio_3.models.bottleneck import SoftNormBottleneck
+        from stable_audio_3.models.pretransforms import PatchedPretransform
+
+        with open(os.path.join(ROOT, "vendor/sa3/sa3_model_config.json"), "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        ae = cfg["model"]["pretransform"]["config"]
+        model = AudioAutoencoder(
+            SAMEEncoder(**ae["encoder"]["config"]),
+            SAMEDecoder(**ae["decoder"]["config"]),
+            io_channels=ae.get("io_channels"),
+            latent_dim=ae.get("latent_dim"),
+            downsampling_ratio=ae.get("downsampling_ratio"),
+            sample_rate=cfg.get("sample_rate"),
+            bottleneck=SoftNormBottleneck(**ae["bottleneck"]["config"]),
+            pretransform=PatchedPretransform(**ae["pretransform"]["config"]),
+            in_channels=ae.get("in_channels"),
+            out_channels=ae.get("out_channels"),
+            soft_clip=ae["decoder"].get("soft_clip", False),
+        ).eval()
+        state = {
+            k[len("pretransform.model."):]: v
+            for k, v in load_file(
+                os.path.join(ROOT, spec["checkpoint_dir"], spec["checkpoint_file"])
+            ).items()
+        }
+        model.load_state_dict(state, strict=True)
+        return model
     if spec["kind"] == "sao":
         from safetensors.torch import load_file
         from stable_audio_tools.models.autoencoders import create_autoencoder_from_config
@@ -188,7 +222,7 @@ def load_or_encode(spec: dict, model, tracks, force: bool, stats_only: bool) -> 
 # statistics
 # --------------------------------------------------------------------------
 def summarize(values) -> dict:
-    v = np.asarray([x for x in values if x == x], dtype=np.float64)
+    v = np.asarray([x for x in values if x is not None and x == x], dtype=np.float64)
     if v.size == 0:
         return {"n": 0}
     return {
@@ -199,18 +233,50 @@ def summarize(values) -> dict:
     }
 
 
+def isotropic_null(n_frames: int, dim: int, reps: int = 50, seed: int = 0) -> dict:
+    """What an isotropic Gaussian with the same (frames, dim) would report.
+
+    Sample covariance is noisy, so even pure isotropic data yields PR < dim
+    and kappa > 1.  Without this floor, a model measured on few frames looks
+    more anisotropic than one measured on many.
+    """
+    rng = np.random.default_rng(seed)
+    prs, kappas = [], []
+    for _ in range(reps):
+        g = latent_geometry(rng.standard_normal((dim, n_frames)), ddof=DD0F)
+        prs.append(g["participation_ratio"])
+        kappas.append(g["condition_number"])
+    return {
+        "n_replicates": reps,
+        "pr_median": round(float(np.median(prs)), 4),
+        "kappa_median": round(float(np.median(kappas)), 4),
+        "note": "an isotropic Gaussian with the same (n_frames, dim) reports this; "
+        "subtract this sampling floor before comparing models measured on different n",
+    }
+
+
 def encoder_report(key: str, spec: dict, clips: list) -> dict:
     vectors = np.concatenate([c["z"].T for c in clips], axis=0).astype(np.float64)  # [N, C]
     stats = latent_geometry(vectors.T, ddof=DD0F)
     shares = stats["eigenvalue_spectrum"]
     top_k = {str(k): float(sum(shares[:k])) for k in (1, 4, 8, 16, 32) if k <= len(shares)}
 
-    per_clip = [latent_geometry(c["z"], ddof=DD0F) for c in clips]
+    per_clip = []
+    rank_deficient = 0
+    for c in clips:
+        g = latent_geometry(c["z"], ddof=DD0F)
+        if c["z"].shape[1] <= g["channels"]:
+            # T <= dim: the covariance is rank deficient, so lam_min is ~0 and
+            # per-clip kappa says nothing.  Drop it instead of reporting 1e10.
+            g["condition_number"] = None
+            rank_deficient += 1
+        per_clip.append(g)
     spread = {
         "n_clips": len(clips),
         "pr": summarize([g["participation_ratio"] for g in per_clip]),
         "kappa": summarize([g["condition_number"] for g in per_clip]),
         "norm_cv": summarize([g["l2_norm"]["cv"] for g in per_clip]),
+        "clips_with_frames_le_dim": rank_deficient,
     }
 
     ckpt = os.path.join(ROOT, spec["checkpoint_dir"], spec["checkpoint_file"])
@@ -237,6 +303,7 @@ def encoder_report(key: str, spec: dict, clips: list) -> dict:
             "max": float(stats["l2_norm"]["max"]),
         },
         "per_clip_spread": spread,
+        "isotropic_null": isotropic_null(int(stats["frames"]), int(stats["channels"])),
         "sampling": spec["sampling"],
         "script": "scripts/latent_stats.py",
         "checkpoint": {
@@ -269,7 +336,9 @@ def md5_of(path: str) -> str:
 def cross_check(key: str, stats: dict) -> dict:
     """Diff our numbers against the researcher's JSON, if it is readable."""
     ref_path = REFERENCE.get(key, {}).get("result")
-    if not ref_path or not os.path.exists(ref_path):
+    if not ref_path:
+        return {"status": "no_reference", "note": "no independent implementation to diff against"}
+    if not os.path.exists(ref_path):
         return {"status": "reference_unavailable", "reference": ref_path}
     with open(ref_path, "r", encoding="utf-8") as f:
         ref = json.load(f)

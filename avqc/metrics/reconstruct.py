@@ -121,17 +121,56 @@ def measure_correlation(ref: np.ndarray, rec: np.ndarray) -> MetricResult:
     return res
 
 
+def _frame_rms(x: np.ndarray, n_fft: int = 1024, hop: int = 256) -> np.ndarray:
+    """Frame RMS with the same framing as :func:`log_mel`."""
+    x = np.asarray(x, dtype=np.float64)
+    if x.shape[0] < n_fft:
+        x = np.pad(x, (0, n_fft - x.shape[0]))
+    frames = np.lib.stride_tricks.sliding_window_view(x, n_fft)[::hop]
+    return np.sqrt(np.mean(frames**2, axis=1))
+
+
+SILENCE_GATE_DB = -60.0
+
+
 def measure_mel_distance(ref: np.ndarray, rec: np.ndarray, sr: int) -> MetricResult:
-    """Mean absolute log-mel difference (dB), per channel averaged."""
+    """Mean absolute log-mel difference (dB) over non-silent reference frames.
+
+    Frames whose reference energy is more than ``SILENCE_GATE_DB`` below the
+    loudest reference frame are excluded.  Without that gate, a digital-silence
+    section makes the metric explode: ``log_mel`` floors the reference at
+    -120 dB while any decoder noise floor lands at -100 dB, so 6 s of silence
+    can dominate a 10 s clip (found on a real MUSDB reconstruction).
+    """
     ref, rec = _align(ref, rec)
     per_ch = []
+    masked_frac = []
     for c in range(ref.shape[0]):
         m_ref = log_mel(ref[c], sr)
         m_rec = log_mel(rec[c], sr)
         n = min(m_ref.shape[0], m_rec.shape[0])
-        per_ch.append(float(np.mean(np.abs(m_ref[:n] - m_rec[:n]))))
+        rms = _frame_rms(ref[c])
+        n = min(n, rms.shape[0])
+        peak = float(rms.max()) if rms.size else 0.0
+        if peak > 0:
+            gate = peak * 10.0 ** (SILENCE_GATE_DB / 20.0)
+            mask = rms[:n] >= gate
+        else:
+            mask = np.ones(n, dtype=bool)
+        if mask.sum() < max(1, int(0.1 * n)):
+            mask = np.ones(n, dtype=bool)  # too little non-silent audio: keep all
+        per_ch.append(float(np.mean(np.abs(m_ref[:n][mask] - m_rec[:n][mask]))))
+        masked_frac.append(float(1.0 - mask.mean()))
     res = MetricResult("mel_distance", value=float(np.mean(per_ch)), unit="dB")
-    res.details = {"per_channel_db": [round(v, 3) for v in per_ch], "n_mels": 64, "floor_db": MEL_FLOOR_DB}
+    res.details = {
+        "per_channel_db": [round(v, 3) for v in per_ch],
+        "n_mels": 64,
+        "floor_db": MEL_FLOOR_DB,
+        "silence_gate_db": SILENCE_GATE_DB,
+        "silent_frames_fraction": round(float(np.mean(masked_frac)), 4),
+    }
+    if float(np.mean(masked_frac)) > 0.2:
+        res.flag("ref_mostly_silent")
     return res
 
 

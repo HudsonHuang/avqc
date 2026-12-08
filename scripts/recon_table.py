@@ -27,6 +27,10 @@ PAIRS = {
         "label": "SAO 1.0 VAE @32 kHz (10-20 s window, common rate)",
         "path": "data/recon_sao_32k/compare_sao_32k.json",
     },
+    "sa3_44k_1020": {
+        "label": "SA3 SAME codec @44.1 kHz (10-20 s window)",
+        "path": "data/recon_sa3/compare_sa3.json",
+    },
     "sao_44k_1020": {
         "label": "SAO 1.0 VAE @44.1 kHz (native)",
         "path": "data/recon_sao/compare_sao.json",

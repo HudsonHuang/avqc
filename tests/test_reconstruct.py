@@ -71,3 +71,23 @@ def test_metrics_are_metric_results(sine):
     assert corr.name == "correlation"
     mel = measure_mel_distance(data.T, data.T, sr)
     assert mel.name == "mel_distance" and mel.unit == "dB"
+
+
+def test_mel_distance_ignores_digital_silence():
+    """Regression: a digital-silence lead-in used to dominate the mel distance.
+
+    The reference floors at -120 dB while any decoder noise lands near -100 dB,
+    so half a clip of silence produced ~36 dB of mel distance on an otherwise
+    near-perfect reconstruction.
+    """
+    sr = 32000
+    rng = np.random.default_rng(0)
+    music = 0.1 * rng.standard_normal((2, 2 * sr))
+    silence = np.zeros((2, 2 * sr))
+    ref = np.concatenate([silence, music], axis=1).astype(np.float32)
+    rec = (ref + 1e-4 * rng.standard_normal(ref.shape)).astype(np.float32)
+
+    res = measure_mel_distance(ref, rec, sr)
+    assert res.value < 1.0
+    assert res.details["silent_frames_fraction"] > 0.3
+    assert "ref_mostly_silent" in res.flags

@@ -32,6 +32,8 @@ PAIRS = {
                     "report": "data/fullmetrics/h3_1020_32k/report.json"},
     "h3_32k": {"encoder": "H3 AudioVAE (appendix: 20% offset, superseded)", "rate_hz": 32000,
                "report": "data/fullmetrics/h3_32k/report.json"},
+    "sa3_44k": {"encoder": "SA3 SAME codec", "rate_hz": 44100,
+                "report": "data/fullmetrics/sa3_44k/report.json"},
     "sao_44k": {"encoder": "SAO 1.0 VAE", "rate_hz": 44100,
                 "report": "data/fullmetrics/sao_44k/report.json"},
     "sao_32k": {"encoder": "SAO 1.0 VAE (appendix: forced to 32 kHz)", "rate_hz": 32000,
@@ -213,7 +215,7 @@ def print_table(rows: list) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--pairs", nargs="+", default=["h3_1020_32k", "sao_44k", "sao_32k"],
+    ap.add_argument("--pairs", nargs="+", default=["h3_1020_32k", "sao_44k", "sa3_44k", "sao_32k"],
                     choices=list(PAIRS))
     ap.add_argument("--out", default=os.path.join(ROOT, "data/fullmetrics/full_metric_report.json"))
     args = ap.parse_args()

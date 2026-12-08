@@ -13,5 +13,13 @@
   "md5": "ca91bde8a07f0a12e5c379246a2a5b24",
   "source": "ModelScope stabilityai/stable-audio-open-1.0 model.safetensors, re-downloaded 2026-12-08 for the latent-stats run",
   "verified_at": "2026-12-08"
+ },
+ "sa3_same": {
+  "path": "data/sa3/same_codec.safetensors",
+  "bytes": 3408575860,
+  "md5": "3e1596eef8356ca143e727557b25a2a0",
+  "source": "derived from ModelScope stabilityai/stable-audio-3-medium (9.2 GB combined DiT+codec); only the contiguous pretransform.model.* byte span (3,409,? tensors=472) was fetched via HTTP Range and re-packed. Code: jsdelivr Stability-AI/stable-audio-3 (github.com unreachable).",
+  "extraction": "scripts/sa3_extract_codec.py extract",
+  "verified_at": "2026-12-08"
  }
 }

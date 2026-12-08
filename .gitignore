@@ -10,3 +10,5 @@ examples/sample/*.mp4
 docs/figs/
 *.mp4
 *.wav
+
+vendor/

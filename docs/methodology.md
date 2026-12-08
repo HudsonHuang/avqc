@@ -214,13 +214,21 @@ Purpose: **catch implementation mistakes before trusting any quality number.**
   values mean the decode is farther from the reference than silence would be.
 - `correlation`: zero-lag Pearson r per channel.
 - `mel_distance`: mean |log-mel(ref) − log-mel(rec)| in dB (64 mels, n_fft 1024,
-  hop 256). Sensitive to spectral tilt and bandwidth loss, insensitive to small
-  time shifts.
+  hop 256), computed **only over non-silent reference frames** (frames more
+  than 60 dB below the loudest reference frame are masked; the excluded
+  fraction is reported as `silent_frames_fraction`, and a clip that is mostly
+  silent gets the `ref_mostly_silent` flag). Without the mask a digital-silence
+  section dominates the number: the reference floors at −120 dB while a decode
+  noise floor sits near −100 dB, which turned a 38 dB mel distance into 2.5 dB
+  once masked (real MUSDB clip, 2026-12-08). Sensitive to spectral tilt and
+  bandwidth loss, insensitive to small time shifts.
 
 Failure modes: a deliberate time shift or polarity flip is reported as low SNR
 and correlation but is not a reconstruction defect unless the task requires
 sample alignment — check `structure` and listen before flagging. Mel distance
 is not comparable across sample rates (it is computed at the native rate).
+Silence masking means a clip that is mostly silent cannot be scored by mel
+distance at all — read `silent_frames_fraction` before trusting the number.
 
 These are **not** perceptual metrics and never enter the leaderboard score.
 
