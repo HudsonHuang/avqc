@@ -31,6 +31,21 @@ uses the raw metrics plus human ratings, never this number alone.
 
 ---
 
+## 0.5 Product-level aggregation (default reporting format)
+
+Every cross-model result is reported **one row per product**, never one row per clip.
+
+Required columns: `n`, `max`, `min`, `median`.  The same four numbers are given for
+`score_audio` and, separately, for `score_av` (the AV penalty points; 0 = clean).
+`median` is the 50th percentile — for an even `n` it is the mean of the two middle
+values.
+
+- Clip-level numbers belong in an appendix, not in the main table.
+- **Sample-size rule:** `n ≤ 2` is marked as "median not meaningful"; `n < 5` is
+  flagged as small.  **Never pad the sample to make a median look stable** — an
+  honest small-n row is better than a made-up distribution.
+- Generator: `scripts/summarize_products.py` (report.json + manifest → the table).
+
 ## 1. Loudness / true peak / LRA
 
 - **Integrated loudness**: ITU-R BS.1770-4. K-weighting (high-shelf + 38 Hz
