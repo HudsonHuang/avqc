@@ -111,7 +111,7 @@ AVQC 不是「第 4 个综合榜单」。它测三件事：
 |---|---|
 | W4 MiniMax H3 AudioVAE | ✅ 10 首跑完：SNR 8.07 dB / r 0.916 / mel 2.28 dB |
 | W3 Stable Audio Open 1.0 VAE | ✅ 10 首跑完：SNR 5.95 dB / r 0.861 / mel 2.83 dB |
-| N1 Step-Audio 2 tokenizer | ⛔ 仓库只有 encoder ONNX（fbank→tokens），缺解码端，往返做不了 |
+| N1 Step-Audio 2 tokenizer | ⚠️ **incomplete**：仓库只有 encoder ONNX（fbank→tokens），缺 tokens→波形的 flow+vocoder，往返做不了（不是 N/A） |
 | W1/W2 Stable Audio 3.0 | ⏸ 待磁盘（9.2 GB 单文件） |
 | W5–W7 | ⏸ 先核是否有独立音频 VAE |
 

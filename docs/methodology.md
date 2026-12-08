@@ -40,7 +40,13 @@ Required columns: `n`, `max`, `min`, `median`.  The same four numbers are given 
 `median` is the 50th percentile — for an even `n` it is the mean of the two middle
 values.
 
+- **Every metric gets its own max/min/median**, not just the headline one.
+- **Median is the primary statistic; the mean is not reported as the headline.**
+  A single outlier moves a mean by several dB and flips rankings.
 - Clip-level numbers belong in an appendix, not in the main table.
+- **Cross-model comparison requires a common analysis sample rate** (or an
+  explicit statement that each was measured at its native rate and the numbers
+  are not directly comparable).  State the resampling ratio in the table note.
 - **Sample-size rule:** `n ≤ 2` is marked as "median not meaningful"; `n < 5` is
   flagged as small.  **Never pad the sample to make a median look stable** — an
   honest small-n row is better than a made-up distribution.
