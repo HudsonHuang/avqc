@@ -1,7 +1,7 @@
 {
  "schema": 2,
  "avqc_metric_schema": 2,
- "generated_at": "2026-12-08T22:22:15+0800",
+ "generated_at": "2026-12-08T22:23:52+0800",
  "purpose": "latent geometry of acoustic audio VAEs, for deciding between a spherical/equimodular latent assumption and an anisotropic Gaussian one. Numbers only; the verdict belongs to the researcher.",
  "protocol": {
   "data": "MUSDB18-HQ 10-track subset (ModelScope mirror danjacobellis/musdb18HQ), mixture.wav only",
@@ -105,8 +105,10 @@
    "script": "scripts/latent_stats.py",
    "checkpoint": {
     "path": "models/h3vae2/model.safetensors",
+    "weight_present": true,
     "bytes": 605429340,
     "md5": "8205d28c7bf52e6bf0aa5d745fabb8e7",
+    "provenance": "ModelScope MiniMax/MiniMax-H3 audio_vae/diffusion_pytorch_model.safetensors; renamed to model.safetensors because config.json source_safetensors_path points there",
     "native_sample_rate": 32000,
     "hop_length": 800,
     "frame_rate_hz": 40.0,
@@ -277,8 +279,10 @@
    "script": "scripts/latent_stats.py",
    "checkpoint": {
     "path": "models/sao/model.safetensors",
+    "weight_present": false,
     "bytes": 4853889016,
     "md5": "ca91bde8a07f0a12e5c379246a2a5b24",
+    "provenance": "ModelScope stabilityai/stable-audio-open-1.0 model.safetensors, re-downloaded 2026-12-08 for the latent-stats run",
     "native_sample_rate": 44100,
     "hop_length": 2048,
     "frame_rate_hz": 21.5332,

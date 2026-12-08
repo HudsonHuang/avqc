@@ -40,6 +40,7 @@ from avqc.metrics.latent import LATENT_STATS_SCHEMA, latent_geometry  # noqa: E4
 
 SECONDS = 10.0
 START_FRAC = 0.2
+CHECKPOINTS = json.load(open(os.path.join(ROOT, "models/checkpoints.json"), encoding="utf-8"))
 DD0F = 1  # sample covariance, to match the reference implementation
 
 ENCODERS = {
@@ -213,6 +214,7 @@ def encoder_report(key: str, spec: dict, clips: list) -> dict:
     }
 
     ckpt = os.path.join(ROOT, spec["checkpoint_dir"], spec["checkpoint_file"])
+    recorded = CHECKPOINTS.get(key, {})
     return {
         "name": spec["name"],
         "status": "ok",
@@ -239,8 +241,10 @@ def encoder_report(key: str, spec: dict, clips: list) -> dict:
         "script": "scripts/latent_stats.py",
         "checkpoint": {
             "path": os.path.relpath(ckpt, ROOT),
-            "bytes": os.path.getsize(ckpt) if os.path.exists(ckpt) else None,
-            "md5": md5_of(ckpt) if os.path.exists(ckpt) else None,
+            "weight_present": os.path.exists(ckpt),
+            "bytes": os.path.getsize(ckpt) if os.path.exists(ckpt) else recorded.get("bytes"),
+            "md5": md5_of(ckpt) if os.path.exists(ckpt) else recorded.get("md5"),
+            "provenance": recorded.get("source"),
             "native_sample_rate": spec["native_sample_rate"],
             "hop_length": spec["hop_length"],
             "frame_rate_hz": round(spec["native_sample_rate"] / spec["hop_length"], 4),

@@ -1,0 +1,17 @@
+{
+ "_comment": "Checkpoint provenance that survives deleting the weights (resource discipline). scripts/latent_stats.py falls back to this file when the weight file is absent, so a report regenerated from cached latents still carries the checkpoint identity.",
+ "h3_audiovae": {
+  "path": "models/h3vae2/model.safetensors",
+  "bytes": 605429340,
+  "md5": "8205d28c7bf52e6bf0aa5d745fabb8e7",
+  "source": "ModelScope MiniMax/MiniMax-H3 audio_vae/diffusion_pytorch_model.safetensors; renamed to model.safetensors because config.json source_safetensors_path points there",
+  "verified_at": "2026-12-08"
+ },
+ "sao_1_0_vae": {
+  "path": "models/sao/model.safetensors",
+  "bytes": 4853889016,
+  "md5": "ca91bde8a07f0a12e5c379246a2a5b24",
+  "source": "ModelScope stabilityai/stable-audio-open-1.0 model.safetensors, re-downloaded 2026-12-08 for the latent-stats run",
+  "verified_at": "2026-12-08"
+ }
+}
