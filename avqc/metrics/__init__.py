@@ -9,6 +9,12 @@ from __future__ import annotations
 
 from .artifacts import measure_artifacts
 from .bandwidth import measure_bandwidth
+from .latent import (
+    LATENT_STATS_SCHEMA,
+    latent_geometry,
+    pooled_geometry,
+    zscore_channels,
+)
 from .loudness import measure_loudness
 from .phase import measure_phase
 from .stereo import measure_stereo
