@@ -54,6 +54,47 @@ cd /Users/juju/Documents/Jobs/av-bench
 
 ---
 
+## 6 复现（SAO checkpoint 已按资源纪律删除，按此重下）
+
+本报告的 SAO 数字是在 checkpoint 删掉之前跑的；结果文件、脚本、配置都还在，重下即可复现：
+
+```bash
+cd /Users/juju/Documents/Jobs/av-bench
+# 1) 重下 SAO checkpoint（ModelScope，约 4.85 GB，国内通常 1 分钟内）
+curl -L -o models/sao/model.safetensors \
+  "https://modelscope.cn/models/stabilityai/stable-audio-open-1.0/resolve/master/model.safetensors"
+# 期望大小：4,853,889,016 B（model_config.json 已保留在 models/sao/）
+
+# 2) 依赖（一次性）
+pip install stable-audio-tools==0.0.19 alias-free-torch einops einops-exts \
+    torchdiffeq k-diffusion torchaudio==2.8.0
+
+# 3) 重跑 SAO 往返（原生 44.1 kHz，10 首）
+python scripts/recon_sao10.py
+```
+
+统一到 32 kHz 再算指标（与主表同口径），用这一段：
+
+```python
+import json, os, numpy as np, soundfile as sf
+from scipy.signal import resample_poly
+for t in json.load(open("data/musdb10/tracks.json")):
+    for k in ("ref", "rec"):
+        x, sr = sf.read(f"data/recon_sao/{t}/{k}.wav", always_2d=True)
+        y = np.stack([resample_poly(x[:, c], 320, 441) for c in range(x.shape[1])], axis=1)
+        os.makedirs(f"data/recon_sao_32k/{t}", exist_ok=True)
+        sf.write(f"data/recon_sao_32k/{t}/{k}.wav", y.astype(np.float32), 32000)
+```
+
+```bash
+.venv/bin/avqc compare --ref data/recon_sao_32k/*/ref.wav \
+  --rec data/recon_sao_32k/*/rec.wav --out data/recon_sao_32k/compare_sao_32k.json
+```
+
+**H3 的 checkpoint 没删**（`models/h3vae2`，605 MB），`scripts/recon10.py` 可直接重跑。
+
+**复现校验点**：主表 H3 中位 SNR 7.09 / r 0.904 / mel 2.26；SAO@32k 中位 5.00 / 0.843 / 2.76。数字对不上时先查重采样比（320/441）和 MUSDB 切片位置（每首第 10–20 s）。
+
 ## 附录 A：片段级明细（同口径 32 kHz）
 
 | # | 曲目 | H3 SNR | H3 r | H3 mel | SAO SNR | SAO r | SAO mel |

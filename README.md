@@ -122,3 +122,9 @@ This is the project's quality bar: measure, then audit the measurement.
 
 Apache-2.0. Sample media in `examples/magi2/` is third-party demo content and
 is not redistributed in releases.
+
+## 资源纪律（2026-12-08 起）
+
+- **checkpoint 用完即删**：模型权重不常驻本地，需要时从 ModelScope 重下（见各结果文档的「复现」节）。
+- **下模型前先看磁盘**：可用空间低于 5 GiB 时，先清理再下载。
+- 可删的：模型权重、HF/pip 缓存；**不可删**：评测输入（`data/musdb10/`）、结果 JSON 与文档。
