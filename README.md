@@ -111,7 +111,7 @@ This is the project's quality bar: measure, then audit the measurement.
 
 ## Status
 
-- v0.1 metric library: implemented, 77 unit tests passing.
+- v0.1 metric library: implemented, 186 unit tests passing.
 - VAE round-trip (H3 AudioVAE vs SAO 1.0, common 32 kHz analysis rate):
   [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md).
 - Latent geometry hand-off, cross-VAE (H3 / SAO 1.0 / SA3 SAME): L2 norms,
@@ -127,7 +127,8 @@ This is the project's quality bar: measure, then audit the measurement.
 - Band-resolved stereo/phase evaluation (ILD / IPD / mid-side SNR / ITD) for
   the three VAE round-trips, the ITD-vs-ILD split from duplex theory, and a
   reference-based `stereo_decorrelated` flag that catches stereo collapse
-  (H3 9/10, SAO 0/10, SA3 1/10):
+  (H3 9/10, SAO 0/10, SA3 1/10), scored through a separate pair path
+  (`analyze_pair` → `score_audio_pair`):
   [`docs/stereo-itd-ild-2026-12-08.md`](docs/stereo-itd-ild-2026-12-08.md).
 - Demo-product evaluation (9 public clips, product-level n/max/min/median):
   [`docs/demo-eval-2026-12-08.md`](docs/demo-eval-2026-12-08.md).

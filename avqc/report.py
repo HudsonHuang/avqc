@@ -165,9 +165,11 @@ def write_csv(report: Dict[str, object], path: str) -> str:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     files = report.get("files", [])
     fields = [
-        "path", "score", "score_audio", "score_av", "duration_s", "has_video", "has_audio",
+        "path", "score", "score_audio", "score_audio_pair", "score_av",
+        "duration_s", "has_video", "has_audio",
         "lufs", "true_peak_dbtp", "bandwidth_hz", "ild_db", "icc",
-        "mono_sum_loss_db", "clip_ratio", "sync_offset_ms", "sync_confidence", "flags",
+        "mono_sum_loss_db", "clip_ratio", "sync_offset_ms", "sync_confidence",
+        "pair_flags", "flags",
     ]
     with open(path, "w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=fields)
@@ -184,6 +186,7 @@ def write_csv(report: Dict[str, object], path: str) -> str:
                 "path": rep.get("path"),
                 "score": rep.get("score"),
                 "score_audio": rep.get("score_audio"),
+                "score_audio_pair": rep.get("score_audio_pair"),
                 "score_av": rep.get("score_av"),
                 "duration_s": info.get("duration_s"),
                 "has_video": info.get("has_video"),
@@ -197,6 +200,7 @@ def write_csv(report: Dict[str, object], path: str) -> str:
                 "clip_ratio": (art.get("clipping") or {}).get("clip_ratio"),
                 "sync_offset_ms": sync.get("value"),
                 "sync_confidence": (sync.get("details") or {}).get("confidence"),
+                "pair_flags": ",".join(rep.get("pair_flags", [])),
                 "flags": ",".join(rep.get("flags", [])),
             })
     return path

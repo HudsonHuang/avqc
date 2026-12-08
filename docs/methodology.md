@@ -304,10 +304,31 @@ image cannot be evaluated at all (no evidence either way).
 
 ### Scoring split and a known AV blind spot
 
-The screening score is reported as three numbers: `score` (total),
-`score_audio` (100 − audio penalties) and `score_av` (AV **penalty points**,
-0 = no AV defect).  Only `sync_offset_severe` (15), `sync_offset_large` (8),
+The screening score is reported as **two separate audio scores** plus AV
+penalty points.  They belong to different analysis paths and must never be
+mixed in one column:
+
+| field | produced by | flag set | used by |
+|---|---|---|---|
+| `score_audio` | `analyze_file()` (single file) | reference-free audio flags only | demo / leaderboard evaluation |
+| `score_audio_pair` | `analyze_pair(ref, rec)` | file flags **plus** reference-based flags (`stereo_decorrelated`) | VAE round-trip / reconstruction evaluation |
+| `score_av` | both | AV penalty points (0 = no AV defect) | both |
+
+`analyze_pair` first runs the single-file analysis on the reconstruction, then
+adds the comparison metrics and calls `apply_scores` once with the reference
+flags; `score_audio` in a pair report is therefore identical to what the same
+file would score on the demo path.  `score` remains the total screening score
+of the flags applied on that path.
+
+Only `sync_offset_severe` (15), `sync_offset_large` (8),
 `sync_low_confidence` (0) and `no_video` (0) belong to the AV side.
+
+**Weight note (read before quoting any score):** `stereo_decorrelated` costs
+15 points, the same tier as `telephone_band`, as a **starting point only — it
+is not calibrated against listening tests**.  At this weight H3's median pair
+score drops from 86.5 to about 71.5, i.e. the weight alone decides the bottom
+of the table.  Until human listening data exists, the **trigger count is the
+primary signal** and the pair score is a secondary, uncalibrated reference.
 
 **Current limitation:** `sync_low_confidence` weighs 0 and AI-generated clips
 rarely clear the confidence gate, so `score_av` is 0 for essentially every

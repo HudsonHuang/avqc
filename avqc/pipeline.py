@@ -16,7 +16,7 @@ from typing import Dict, Iterable, List, Optional
 
 from . import __version__
 from .io import MediaInfo, decode_audio, decode_video_gray, probe
-from .metrics import AUDIO_METRICS, measure_sync
+from .metrics import AUDIO_METRICS, compare_pair, measure_sync
 from .types import ClipReport
 
 SUPPORTED_EXTS = {
@@ -57,7 +57,6 @@ PENALTIES: Dict[str, float] = {
     "mains_hum": 8,
     "transient_artifacts": 4,
     "spectral_stripe": 0,
-    "spectral_banding": 0,
     "very_quiet": 5,
     "too_loud": 5,
     "sync_offset_severe": 15,
@@ -94,10 +93,27 @@ def av_penalty(flags: Iterable[str]) -> float:
     return round(sum(PENALTIES.get(f, 0.0) for f in set(flags) if f in AV_FLAGS), 1)
 
 
-def apply_scores(report: ClipReport) -> None:
+def apply_scores(report: ClipReport, pair_flags: Optional[Iterable[str]] = None) -> None:
+    """Fill the score fields.
+
+    ``score_audio`` is the reference-free score of the file itself.  When
+    ``pair_flags`` is given (reference-based flags from a ref/rec comparison),
+    ``score_audio_pair`` is computed from file flags + pair flags; the
+    reference-free ``score_audio`` is deliberately left untouched so a pair
+    comparison can never silently inflate or deflate the demo path.
+    """
     report.score = screening_score(report.flags)
     report.score_audio = audio_score(report.flags)
     report.score_av = av_penalty(report.flags)
+    if pair_flags is None:
+        report.score_audio_pair = None
+        report.pair_flags = []
+        return
+    report.pair_flags = sorted(set(pair_flags))
+    combined = set(report.flags) | set(report.pair_flags)
+    report.score = screening_score(combined)
+    report.score_av = av_penalty(combined)
+    report.score_audio_pair = audio_score(combined)
 
 
 def collect_paths(inputs: Iterable[str]) -> List[str]:
@@ -188,6 +204,31 @@ def analyze_file(
         report.flags.append("no_video")
 
     apply_scores(report)
+    return report
+
+
+def analyze_pair(
+    ref_path: str,
+    rec_path: str,
+    sample_rate: Optional[int] = None,
+    backend: str = "auto",
+    device: str = "cpu",
+) -> ClipReport:
+    """Analyse a reconstruction against its reference.
+
+    Runs the single-file metrics on ``rec_path`` exactly as :func:`analyze_file`
+    does, then adds the reference-based comparison metrics (structure / SNR /
+    correlation / mel distance / stereo decorrelation) and reconciles the two
+    flag sets in one ``apply_scores`` call.  The result carries both
+    ``score_audio`` (reference-free, same value the file would get on its own)
+    and ``score_audio_pair`` (reference-based).
+    """
+    report = analyze_file(rec_path, sample_rate=sample_rate, backend=backend, device=device)
+    pair_flags: List[str] = []
+    for name, result in compare_pair(ref_path, rec_path).items():
+        report.metrics[name] = result.to_dict()
+        pair_flags.extend(result.flags)
+    apply_scores(report, pair_flags=pair_flags)
     return report
 
 

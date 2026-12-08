@@ -73,12 +73,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             })
             if not args.quiet:
                 st = results["structure"]
+                decor = results["stereo_decorrelation"]
+                collapse = "FLAGGED" if "stereo_decorrelated" in decor.flags else "ok"
+                ratio = "n/a" if decor.value is None else f"{decor.value:.2f}"
                 print(
                     f"{ref_path} -> {rec_path}: "
                     f"structure={int(st.value)} mismatch(es), "
                     f"SNR={results['snr'].value:.2f} dB, "
                     f"r={results['correlation'].value:.3f}, "
-                    f"mel={results['mel_distance'].value:.2f} dB"
+                    f"mel={results['mel_distance'].value:.2f} dB, "
+                    f"stereo_collapse={collapse} (min coh ratio={ratio})"
                 )
         import json
         with open(args.out, "w", encoding="utf-8") as fh:
