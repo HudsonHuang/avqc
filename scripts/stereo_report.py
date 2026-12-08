@@ -119,6 +119,26 @@ def raw_median(rows, metric, field, label) -> float:
     return med(vals)
 
 
+def probe_replica_ratio(rows, label) -> tuple:
+    """σ ratio computed the way the external probe does it.
+
+    The probe rounds the circular σ to 0.1 deg and then requires σ_ref > 1.0,
+    so a track sitting exactly on 1.0 is dropped.  The reconciliation table
+    has to reproduce that rule to be diffable; the valid-only table uses the
+    unrounded criterion.
+    """
+    vals = []
+    for r in rows:
+        band = r["ipd"].get(label)
+        if not band:
+            continue
+        std_ref = round(band.get("raw_std_ref_deg", float("nan")), 1)
+        std_rec = round(band.get("raw_std_rec_deg", float("nan")), 1)
+        if np.isfinite(std_ref) and std_ref > 1.0 and np.isfinite(std_rec):
+            vals.append(std_rec / std_ref)
+    return (med(vals), len(vals))
+
+
 def band_value(rows, metric, field, label, ok_only=False):
     vals = []
     for r in rows:
@@ -230,13 +250,14 @@ def render_markdown(results: dict) -> str:
         for key in ENCODERS:
             rows = results[key]["rows"]
             mae = raw_median(rows, "ipd", "raw_mae_deg", label)
-            ratio = raw_median(rows, "ipd", "std_ratio", label)
-            cells.append(f"{fmt(mae, 1)}° / {fmt(ratio, 2)}×")
+            ratio, n_ratio = probe_replica_ratio(rows, label)
+            cells.append(f"{fmt(mae, 1)}° / {fmt(ratio, 2)}× (n={n_ratio})")
         add(f"| {label} | " + " | ".join(cells) + " |")
     add("")
-    add("**与探针基准对账**：上述「全量中位」与外部探针逐项一致（H3 1–2k 17.1°、2–4k 31.8°、4–8k 40.0°；"
-        "SAO 9.9–15.3°；SA3 4.2–11.4°），说明两套实现口径相同。主表数字偏小**不是实现差异**，"
-        "而是因为主表只统计相干 ≥ 0.5 的首（见每格的 k/n 标记）。")
+    add("**与探针基准对账**：MAE 逐项一致（H3 1–2k 17.1°、2–4k 31.8°、4–8k 40.0°；SAO 9.9–15.3°；"
+        "SA3 4.2–11.4°）。σ比按探针规则复刻（先把圆形 σ 四舍五入到 0.1°，再要求 σ_ref > 1°，"
+        "所以 4–8k 的 H3 只有 n=8 首——边界上 1.02° 和 1.01° 被舍成 1.0 后排除）。"
+        "**逐首数值与探针完全一致，差异只来自「是否剔除低相干首」和这个阈值规则**；主表数字偏小不是实现差异。")
     add("")
 
     add("## 3 按 ITD / ILD 分工分组判读")

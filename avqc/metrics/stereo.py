@@ -330,7 +330,9 @@ def ipd_per_band(ref: np.ndarray, rec: np.ndarray, sr: int, bands=BANDS,
                                        "bias_deg": float("nan"), "mae_deg": float("nan"),
                                        "std_ref_deg": float("nan"), "std_rec_deg": float("nan"),
                                        "std_ratio": float("nan"), "tv": float("nan"),
-                                       "raw_bias_deg": float("nan"), "raw_mae_deg": float("nan")}
+                                       "raw_bias_deg": float("nan"), "raw_mae_deg": float("nan"),
+                                       "raw_std_ref_deg": float("nan"), "raw_std_rec_deg": float("nan"),
+                                       "raw_std_ratio": float("nan"), "raw_tv": float("nan")}
             continue
         w = np.maximum(coh_r[g], 1e-6)
         mean_coh_ref = float(np.mean(coh_r[g]))
@@ -344,18 +346,20 @@ def ipd_per_band(ref: np.ndarray, rec: np.ndarray, sr: int, bands=BANDS,
         std_ratio = float(std_c / std_r) if std_r > 1.0 else float("nan")
         tv = _ipd_tv(ipd_r[g], ipd_c[g], w)
         reliable = bool(mean_coh_ref >= min_coherence and mean_coh_rec >= min_coherence)
+        raw = {"raw_bias_deg": bias_wrapped, "raw_mae_deg": mae,
+               "raw_std_ref_deg": std_r, "raw_std_rec_deg": std_c,
+               "raw_std_ratio": std_ratio, "raw_tv": tv}
         if reliable:
-            entry = {**base, "status": "ok", "coherence_ref": mean_coh_ref,
+            entry = {**base, **raw, "status": "ok", "coherence_ref": mean_coh_ref,
                      "coherence_rec": mean_coh_rec, "bias_deg": bias_wrapped,
                      "mae_deg": mae, "std_ref_deg": std_r, "std_rec_deg": std_c,
-                     "std_ratio": std_ratio, "tv": tv,
-                     "raw_bias_deg": bias_wrapped, "raw_mae_deg": mae}
+                     "std_ratio": std_ratio, "tv": tv}
         else:
-            entry = {**base, "status": "low_coherence", "coherence_ref": mean_coh_ref,
+            entry = {**base, **raw, "status": "low_coherence", "coherence_ref": mean_coh_ref,
                      "coherence_rec": mean_coh_rec, "bias_deg": float("nan"),
                      "mae_deg": float("nan"), "std_ref_deg": float("nan"),
                      "std_rec_deg": float("nan"), "std_ratio": float("nan"),
-                     "tv": float("nan"), "raw_bias_deg": bias_wrapped, "raw_mae_deg": mae}
+                     "tv": float("nan")}
         out[band_label(lo, hi)] = entry
     return out
 

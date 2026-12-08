@@ -77,6 +77,7 @@ def test_ipd_is_nan_when_coherence_is_low():
             assert np.isnan(band["bias_deg"]), label
             assert np.isnan(band["mae_deg"]), label
             assert np.isfinite(band["raw_bias_deg"]), label  # diagnostic only
+            assert np.isfinite(band["raw_std_ratio"]), label  # diagnostics survive too
             low += 1
     # independent channels leave almost every band incoherent (the 62.5-125 Hz
     # band has only 4 bins, where even independent noise looks ~0.5 coherent)
