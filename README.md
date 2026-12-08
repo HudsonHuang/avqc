@@ -111,7 +111,7 @@ This is the project's quality bar: measure, then audit the measurement.
 
 ## Status
 
-- v0.1 metric library: implemented, 56 unit tests passing.
+- v0.1 metric library: implemented, 57 unit tests passing.
 - VAE round-trip (H3 AudioVAE vs SAO 1.0, common 32 kHz analysis rate):
   [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md).
 - Latent geometry hand-off, cross-VAE (L2 norms, participation ratio, κ(Σ),
@@ -120,6 +120,9 @@ This is the project's quality bar: measure, then audit the measurement.
   summary in [`docs/latent-stats-2026-12-08.md`](docs/latent-stats-2026-12-08.md),
   produced by `scripts/latent_stats.py` and checked by
   `scripts/verify_latent_stats.py`.
+- Full AVQC screening metrics on reconstructed audio (loudness / bandwidth /
+  stereo / phase / artifacts / score_audio), per encoder and per analysis rate:
+  [`docs/full-metrics-2026-12-08.md`](docs/full-metrics-2026-12-08.md).
 - Demo-product evaluation (9 public clips, product-level n/max/min/median):
   [`docs/demo-eval-2026-12-08.md`](docs/demo-eval-2026-12-08.md).
 - Real-clip audit: done for four MAGI-2 samples.

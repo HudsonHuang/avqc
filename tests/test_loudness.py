@@ -56,3 +56,25 @@ def test_measure_loudness_flags_true_peak(fs):
     result = measure_loudness(audio, fs)
     assert "true_peak_clipping" in result.flags
     assert result.details["true_peak_dbtp"] > 0
+
+
+def test_absolute_gate_with_sparse_blocks_does_not_raise():
+    """Regression: a quiet tail below the -70 LUFS gate used to raise IndexError.
+
+    The gating masks are indexed against the kept-energies array, not against
+    the already absolute-gated subset; mixing the two broke on real material
+    with a very quiet lead-in (found on a MUSDB reconstruction clip).
+    """
+    from avqc.metrics.loudness import integrated_loudness, measure_loudness
+
+    fs = 32000
+    t = np.arange(int(2.0 * fs), dtype=np.float32) / fs
+    loud = 0.25 * np.sin(2 * np.pi * 1000 * t)
+    quiet = (1e-5 * np.random.default_rng(0).standard_normal(t.size)).astype(np.float32)
+    audio = np.stack([np.concatenate([loud, quiet]), np.concatenate([loud, quiet])])
+
+    value = integrated_loudness(audio, fs)
+    assert np.isfinite(value)
+    result = measure_loudness(audio, fs)
+    assert result.value is not None
+    assert "silent" not in result.flags

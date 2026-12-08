@@ -131,19 +131,23 @@ def integrated_loudness(audio: np.ndarray, fs: int) -> float:
     keep = energies > 0
     if not np.any(keep):
         return float("-inf")
-    loudness = -0.691 + 10.0 * np.log10(energies[keep])
+    kept = energies[keep]
+    loudness = -0.691 + 10.0 * np.log10(kept)
     abs_gated = loudness > _ABSOLUTE_GATE_LUFS
     if not np.any(abs_gated):
         return float("-inf")
     relative_gate = (
         -0.691
-        + 10.0 * np.log10(np.mean(energies[keep][abs_gated]))
+        + 10.0 * np.log10(np.mean(kept[abs_gated]))
         + _RELATIVE_GATE_LU
     )
+    # ``final`` and ``abs_gated`` are indexed against ``kept``; mixing them with
+    # the already-gated subset (as an earlier version did) raises IndexError as
+    # soon as one block falls below the absolute gate.
     final = (loudness > relative_gate) & abs_gated
     if not np.any(final):
         return float("-inf")
-    return float(-0.691 + 10.0 * np.log10(np.mean(energies[keep][abs_gated][final])))
+    return float(-0.691 + 10.0 * np.log10(np.mean(kept[final])))
 
 
 def loudness_range(audio: np.ndarray, fs: int) -> float:
