@@ -33,6 +33,7 @@
 
 - 已下载 `speech_tokenizer_v1.onnx`（522,625,011 B），实测接口：输入 `feats [1,128,T]` + `feats_length`，输出 `indices`（离散 token）——**纯 encoder，无解码端**。
 - 因此 tokens→波形的往返做不了：**实现不完整，缺 flow + vocoder 解码器**（该仓库未发布）。
+- 本地 ONNX 已按资源纪律删除；重下（约 523 MB，ModelScope 几秒）：`curl -L -o models/step_tok/speech_tokenizer_v1.onnx https://modelscope.cn/models/stepfun-ai/Step-Audio-Tokenizer/resolve/master/speech_tokenizer_v1.onnx`
 - 评估状态标 **incomplete**（等补齐解码端），不标 N/A——它本身是可评的，只是链路缺一段。
 
 ## 4 规格差异（保留）
