@@ -22,9 +22,12 @@ from .stereo import (
     ild_per_band,
     interchannel_coherence_per_band,
     ipd_per_band,
+    integrated_band_coherence,
     itd_lag,
     measure_stereo,
+    measure_stereo_decorrelation,
     mid_side_snr,
+    stereo_decorrelation,
 )
 from .sync import measure_sync
 from .reconstruct import (
@@ -67,6 +70,9 @@ __all__ = [
     "mid_side_snr",
     "itd_lag",
     "align_pair",
+    "integrated_band_coherence",
+    "stereo_decorrelation",
+    "measure_stereo_decorrelation",
     "measure_phase",
     "measure_artifacts",
     "measure_sync",

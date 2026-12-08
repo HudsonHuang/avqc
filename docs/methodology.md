@@ -4,8 +4,12 @@
 > failure modes before it is allowed to report a score.** Anything that cannot
 > say *why* it fired is a black box and does not belong here.
 
-Version: v0.1 · 2026-12-04 · all analysis at the file's **native sample rate**
+Version: **v0.2** · 2026-12-08 · all analysis at the file's **native sample rate**
 (no implicit resampling; explicit resampling uses librosa/soxr when requested).
+
+> v0.2 (2026-12-08): adds the band-resolved stereo/phase metrics (§7.6) and the
+> reference-based `stereo_decorrelated` flag (§7.7), and the mel-distance
+> silence gate. v0.1 was 2026-12-04.
 
 ---
 
@@ -262,6 +266,41 @@ material, so its high-frequency numbers are not directly comparable with
 44.1 kHz material. Below ~1 kHz ITD dominates localisation and above ~1.5 kHz
 ILD does, so the two cues are reported per band and grouped, never fused into a
 single "phase error" number.
+
+### 7.7 Stereo-collapse flag (`stereo_decorrelated`, reference-based)
+
+A mono-per-channel codec keeps the waveform and the level difference while
+destroying the inter-channel relationship above a few kHz: the two decoded
+channels carry the same music with unrelated high-frequency detail. The
+whole-band `icc` drops only ~0.01 and does not see it, which is why this needs
+its own flag. `stereo_decorrelation()` in `avqc/metrics/stereo.py`:
+
+- estimator: time-integrated cross-spectrum per bin, `|sum_t L conj(R)| /
+  sqrt(sum_t|L|^2 sum_t|R|^2)`, averaged over the band (integrating first
+  keeps coherent content and suppresses frame noise);
+- evaluated bands: 2-4 kHz and 4-8 kHz with reference coherence >= 0.30;
+  8-14 kHz with >= 0.50 (32 kHz material is close to Nyquist there);
+- flags when any evaluated band has `coh_rec / coh_ref < 0.82`, or when its
+  inter-channel IPD circular-sigma ratio is > 5.0 with reference coherence
+  >= 0.5.
+
+The criterion is **relative**, never absolute: an absolute coherence floor
+cannot distinguish "this clip never had a stereo image" from "the image was
+destroyed", and the relative ratio is the only thing that can.
+
+Threshold provenance (2026-12-08, 3 codecs x 10 MUSDB clips, 10 s, same
+stimulus): band coherence (median ref->rec) H3 2-4 kHz 0.88->0.72, 4-8 kHz
+0.82->0.42; SAO 0.88->0.87, 0.81->0.79; SA3 0.88->0.86, 0.81->0.79. At the
+aggregate level a 0.85 boundary already separates them; per clip the ratios
+are noisier, so the flag uses 0.82 with the coherence gate above. Measured
+discrimination: H3 9/10 flagged, SAO 0/10, SA3 1/10.
+
+Scope: **reference-based, reconstruction evaluation only.** Demo evaluation
+has no reference, so the ratio cannot be computed and the flag is absent by
+design — do not read its absence as "passed". Known limitations: the
+calibration set is small (30 clips, 3 codecs), 32 kHz material has little
+headroom above 8 kHz, and a clip whose reference has essentially no stereo
+image cannot be evaluated at all (no evidence either way).
 
 ### Scoring split and a known AV blind spot
 

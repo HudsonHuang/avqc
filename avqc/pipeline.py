@@ -44,6 +44,7 @@ PENALTIES: Dict[str, float] = {
     "dc_offset": 8,
     "dual_mono": 8,
     "near_dual_mono": 6,
+    "stereo_decorrelated": 15,
     "mono_source": 0,
     "polarity_inverted": 20,
     "mono_incompatible": 12,

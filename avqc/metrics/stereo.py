@@ -38,6 +38,9 @@ __all__ = [
     "align_pair",
     "band_label",
     "duplex_group",
+    "integrated_band_coherence",
+    "stereo_decorrelation",
+    "measure_stereo_decorrelation",
 ]
 
 
@@ -484,3 +487,176 @@ def align_pair(ref: np.ndarray, rec: np.ndarray, sr: int, max_lag_ms: float = 15
         ref_aligned, rec_aligned = ref, rec
     n = min(ref_aligned.shape[1], rec_aligned.shape[1])
     return ref_aligned[:, :n], rec_aligned[:, :n], {"lag_samples": int(lag)}
+
+
+# ---------------------------------------------------------------------------
+# Stereo-collapse detection (reference-based only)
+# ---------------------------------------------------------------------------
+#
+# A mono-per-channel codec (each side encoded independently) can keep the
+# waveform close and the *level* difference right while destroying the
+# inter-channel relationship above a few kHz: the two decoded channels end up
+# carrying the same music with unrelated high-frequency detail.
+#
+# The detector must be **relative**, never absolute: a clip with little stereo
+# image to begin with has low reference coherence, and an absolute threshold
+# cannot tell "never had stereo" from "stereo was destroyed".  So the criterion
+# is the ratio coherence_rec / coherence_ref inside bands where the reference
+# actually has an image, plus a phase-instability side condition.
+#
+# Calibration (2026-12-08, 3 codecs x 10 MUSDB clips, reconstruction only):
+# min band ratio < 0.82 above 2 kHz, with reference-coherence floors 0.30
+# (2-8 kHz) and 0.50 (8-14 kHz, where 32 kHz material is near Nyquist), plus an
+# IPD sigma ratio > 5.0 side condition.  This separates H3 (9/10 flagged) from
+# SAO (0/10) and SA3 (1/10).  The threshold is a preliminary calibration on 30
+# clips, not a universal constant.
+
+DECORR_MIN_RATIO = 0.82
+DECORR_REF_COHERENCE_FLOOR = {
+    "2000-4000": 0.30,
+    "4000-8000": 0.30,
+    "8000-14000": 0.50,
+}
+DECORR_IPD_SIGMA_RATIO = 5.0
+DECORR_IPD_MIN_COHERENCE = 0.5
+
+
+def integrated_band_coherence(audio: np.ndarray, sr: int, bands=BANDS) -> dict:
+    """Coherence from the time-integrated cross-spectrum, per band.
+
+    ``coh(bin) = |sum_t L_t conj(R_t)| / sqrt(sum_t|L_t|^2 sum_t|R_t|^2)`` over
+    frames inside the reference gate, averaged over the bins of the band.
+    This is a different estimator from :func:`interchannel_coherence_per_band`
+    (which averages per-frame coherence): integrating first keeps coherent
+    content and suppresses frame-wise noise, and it is the estimator the
+    stereo-collapse thresholds were calibrated on.  Use it for the relative
+    comparison, and the per-frame one for the dynamics.
+    """
+    audio = np.asarray(audio, dtype=np.float64)
+    if audio.ndim != 2 or audio.shape[0] < 2:
+        raise ValueError("coherence needs a stereo signal")
+    X = _stft_stereo(audio)
+    freqs = np.fft.rfftfreq(STFT_NFFT, 1.0 / sr)
+    gate = _frame_gate(X)
+    out = {}
+    for lo, hi in bands:
+        m = (freqs >= lo) & (freqs < hi)
+        if m.sum() < 2:
+            continue
+        left = X[0][gate][:, m]
+        right = X[1][gate][:, m]
+        pl = np.mean(np.abs(left) ** 2, axis=0)
+        pr = np.mean(np.abs(right) ** 2, axis=0)
+        cross = np.mean(left * np.conj(right), axis=0)
+        coh = np.abs(cross) / np.sqrt(pl * pr + 1e-30)
+        out[band_label(lo, hi)] = float(np.mean(coh))
+    return out
+
+
+def stereo_decorrelation(ref: np.ndarray, rec: np.ndarray, sr: int,
+                         min_ratio: float = DECORR_MIN_RATIO,
+                         ipd_sigma_ratio: float = DECORR_IPD_SIGMA_RATIO) -> dict:
+    """Relative inter-channel coherence loss above 2 kHz (stereo collapse).
+
+    Reference-based only: the ratio needs a reference to be meaningful, so it
+    cannot be computed on a demo clip without one.  A band is evaluated only
+    when the reference itself has an image there (coherence above the floor),
+    otherwise the ratio is noise.  Flag fires when either
+
+    * any evaluated band has ``coh_rec / coh_ref < min_ratio`` (primary), or
+    * any evaluated band has IPD circular-sigma ratio > ``ipd_sigma_ratio``
+      and reference coherence >= 0.5 (phase instability side condition).
+    """
+    ref = np.asarray(ref, dtype=np.float64)
+    rec = np.asarray(rec, dtype=np.float64)
+    if ref.ndim != 2 or rec.ndim != 2 or ref.shape[0] < 2 or rec.shape[0] < 2:
+        return {
+            "status": "mono",
+            "flag": False,
+            "reasons": [],
+            "min_ratio": None,
+            "bands_evaluated": 0,
+            "bands": {},
+            "criteria": {"scope": "reference-based; needs two channels"},
+        }
+    ref, rec = _prepare_pair(ref, rec)
+    X_ref, X_rec = _stft_stereo(ref), _stft_stereo(rec)
+    frames = min(X_ref.shape[1], X_rec.shape[1])
+    X_ref, X_rec = X_ref[:, :frames], X_rec[:, :frames]
+    freqs = np.fft.rfftfreq(STFT_NFFT, 1.0 / sr)
+    gate = _frame_gate(X_ref)
+    ipd_stats = ipd_per_band(ref, rec, sr)
+
+    bands_out = {}
+    ratios = []
+    reasons = []
+    for lo, hi in BANDS:
+        label = band_label(lo, hi)
+        m = (freqs >= lo) & (freqs < hi)
+        if m.sum() < 2:
+            continue
+        left = X_ref[0][gate][:, m]
+        right = X_ref[1][gate][:, m]
+        pl = np.mean(np.abs(left) ** 2, axis=0)
+        pr = np.mean(np.abs(right) ** 2, axis=0)
+        cross = np.mean(left * np.conj(right), axis=0)
+        coh_ref = float(np.mean(np.abs(cross) / np.sqrt(pl * pr + 1e-30)))
+        # coherence of rec on the same gated frames (gate comes from ref)
+        left_c = X_rec[0][gate][:, m]
+        right_c = X_rec[1][gate][:, m]
+        pl_c = np.mean(np.abs(left_c) ** 2, axis=0)
+        pr_c = np.mean(np.abs(right_c) ** 2, axis=0)
+        cross_c = np.mean(left_c * np.conj(right_c), axis=0)
+        coh_rec = float(np.mean(np.abs(cross_c) / np.sqrt(pl_c * pr_c + 1e-30)))
+        ratio = coh_rec / coh_ref if coh_ref > 0 else float("nan")
+        floor = DECORR_REF_COHERENCE_FLOOR.get(label)
+        evaluated = bool(floor is not None and np.isfinite(ratio) and coh_ref >= floor)
+        ipd = ipd_stats.get(label, {})
+        sigma_ratio = ipd.get("raw_std_ratio", float("nan"))
+        bands_out[label] = {
+            "coherence_ref": round(coh_ref, 4),
+            "coherence_rec": round(coh_rec, 4),
+            "ratio": round(ratio, 4) if np.isfinite(ratio) else None,
+            "ref_coherence_floor": floor,
+            "evaluated": evaluated,
+            "ipd_sigma_ratio": round(float(sigma_ratio), 4) if np.isfinite(sigma_ratio) else None,
+            "duplex": duplex_group(lo, hi),
+        }
+        if not evaluated:
+            continue
+        ratios.append(ratio)
+        if ratio < min_ratio:
+            reasons.append(f"coherence_ratio:{label}")
+        if (ipd.get("coherence_ref", 0.0) >= DECORR_IPD_MIN_COHERENCE
+                and np.isfinite(sigma_ratio) and sigma_ratio > ipd_sigma_ratio):
+            reasons.append(f"ipd_instability:{label}")
+
+    flag = bool(reasons)
+    return {
+        "status": "ok",
+        "flag": flag,
+        "reasons": reasons,
+        "min_ratio": round(float(min(ratios)), 4) if ratios else None,
+        "bands_evaluated": len(ratios),
+        "bands": bands_out,
+        "criteria": {
+            "min_coherence_ratio": min_ratio,
+            "ref_coherence_floors": dict(DECORR_REF_COHERENCE_FLOOR),
+            "ipd_sigma_ratio": ipd_sigma_ratio,
+            "scope": "reference-based; not applicable to reference-free demo evaluation",
+        },
+    }
+
+
+def measure_stereo_decorrelation(ref: np.ndarray, rec: np.ndarray, sr: int) -> MetricResult:
+    """MetricResult wrapper for :func:`stereo_decorrelation`."""
+    report = stereo_decorrelation(ref, rec, sr)
+    result = MetricResult(
+        name="stereo_decorrelation",
+        value=report["min_ratio"],
+        unit="ratio",
+        details=report,
+    )
+    if report["flag"]:
+        result.flag("stereo_decorrelated")
+    return result

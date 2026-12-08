@@ -32,9 +32,11 @@ from avqc.metrics.stereo import (  # noqa: E402
     BANDS,
     align_pair,
     ild_per_band,
+    integrated_band_coherence,
     ipd_per_band,
     mid_side_snr,
     itd_lag,
+    stereo_decorrelation,
     band_label,
     duplex_group,
 )
@@ -81,6 +83,7 @@ def collect_encoder(key: str) -> list:
             "ipd": ipd_per_band(ref, rec, sr),
             "mid_side": mid_side_snr(ref, rec),
             "itd": itd_lag(ref, rec, sr),
+            "decorr": stereo_decorrelation(ref, rec, sr),
         })
     if not rows:
         raise SystemExit(f"{key}: no ref/rec pairs under {spec['dir']}")
@@ -272,6 +275,43 @@ def render_markdown(results: dict) -> str:
                 f"{fmt(g['ipd_mae_deg'], 1)} | {g['ipd_bands_available']} |")
     add("")
 
+    add("## 3b 立体声塌陷判别（`stereo_decorrelated`，reference-based）")
+    add("")
+    add("判据（相对量，不用绝对相干性）：任一 ≥2 kHz 的频段，`相干(rec)/相干(ref) < 0.82`，"
+        "且该段参考相干 ≥0.30（8–14 kHz 用 0.50，因为 32 kHz 素材接近 Nyquist）；"
+        "辅助条件：同一段内帧间 IPD σ 比 > 5.0 且参考相干 ≥0.5。"
+        "参考本身没有立体声像的频段不参与判定——那里分不清「本来就没立体声」和「被压没了」。")
+    add("")
+    add("| 编码器 | 触发数（验收线） | min 相干比 中位 | 触发原因分布 |")
+    add("|---|---|---|---|")
+    acceptance = {"H3": "≥9/10", "SAO": "≤1/10 误报", "SA3": "≤1/10 误报"}
+    for key in ENCODERS:
+        rows = results[key]["rows"]
+        flags = [r for r in rows if r["decorr"]["flag"]]
+        ratios = [r["decorr"]["min_ratio"] for r in rows
+                  if r["decorr"]["min_ratio"] is not None]
+        reasons = {}
+        for r in flags:
+            for reason in r["decorr"]["reasons"]:
+                kind = reason.split(":")[0]
+                reasons[kind] = reasons.get(kind, 0) + 1
+        add(f"| {key} | **{len(flags)}/{len(rows)}**（{acceptance[key]}） | {fmt(med(ratios), 3)} | {reasons or '—'} |")
+    add("")
+    add("逐频段相干（时间积分跨谱估计量，逐首中位，ref → rec）：")
+    add("")
+    add("| 频段 | H3 @32k | SAO @44.1k | SA3 @44.1k |")
+    add("|---|---|---|---|")
+    for lo, hi in BANDS:
+        label = band_label(lo, hi)
+        cells = []
+        for key in ENCODERS:
+            rows = results[key]["rows"]
+            refs = [r["decorr"]["bands"][label]["coherence_ref"] for r in rows if label in r["decorr"]["bands"]]
+            recs = [r["decorr"]["bands"][label]["coherence_rec"] for r in rows if label in r["decorr"]["bands"]]
+            cells.append(f"{fmt(med(refs), 2)} → {fmt(med(recs), 2)}")
+        add(f"| {label} | " + " | ".join(cells) + " |")
+    add("")
+
     add("## 4 中/侧分离 SNR 与 ITD（声像位移）")
     add("")
     add("| 编码器 | n | mid SNR 中位 dB | side SNR 中位 dB | gap(mid−side) 中位 dB (min–max) | ITD ref 中位 µs | ITD rec 中位 µs | |Δ| 中位 / max µs | weak |")
@@ -295,8 +335,8 @@ def render_markdown(results: dict) -> str:
     for key in ENCODERS:
         add(f"### {key}（{ENCODERS[key]['kind']}）")
         add("")
-        add("| 曲目 | mid SNR | side SNR | gap | ITD ref→rec µs | ITD Δ µs | ILD MAE ITD组 | ILD MAE ILD组 | IPD MAE ITD组 | IPD MAE ILD组 | IPD 不可用带 |")
-        add("|---|---|---|---|---|---|---|---|---|---|---|")
+        add("| 曲目 | mid SNR | side SNR | gap | ITD ref→rec µs | ITD Δ µs | ILD MAE ITD组 | ILD MAE ILD组 | IPD MAE ITD组 | IPD MAE ILD组 | IPD 不可用带 | 塌陷 flag | min 相干比 |")
+        add("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for r in results[key]["rows"]:
             ild_itd = med([r["ild"][lab]["mae_db"] for lab in GROUPS["itd"] if lab in r["ild"]])
             ild_ild = med([r["ild"][lab]["mae_db"] for lab in GROUPS["ild"] if lab in r["ild"]])
@@ -308,7 +348,8 @@ def render_markdown(results: dict) -> str:
             add(f"| {r['track']} | {fmt(r['mid_side']['mid_snr_db'], 2)} | {fmt(r['mid_side']['side_snr_db'], 2)} | "
                 f"{fmt(r['mid_side']['gap_db'], 2)} | {fmt(r['itd']['lag_ref_us'], 1, True)}→{fmt(r['itd']['lag_rec_us'], 1, True)} | "
                 f"{fmt(r['itd']['delta_us'], 1, True)} | {fmt(ild_itd, 2)} | {fmt(ild_ild, 2)} | "
-                f"{fmt(ipd_itd, 1)} | {fmt(ipd_ild, 1)} | {', '.join(bad) if bad else '0'} |")
+                f"{fmt(ipd_itd, 1)} | {fmt(ipd_ild, 1)} | {', '.join(bad) if bad else '0'} | "
+                f"{'YES' if r['decorr']['flag'] else '—'} | {fmt(r['decorr']['min_ratio'], 3)} |")
         add("")
 
     add("## 6 架构假设与验证")

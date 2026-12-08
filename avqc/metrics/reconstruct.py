@@ -18,6 +18,7 @@ import numpy as np
 
 from ..io import decode_audio, probe
 from ..types import MetricResult
+from .stereo import measure_stereo_decorrelation
 
 MEL_FLOOR_DB = -100.0
 
@@ -184,5 +185,6 @@ def compare_pair(ref_path: str, rec_path: str) -> Dict[str, MetricResult]:
         "snr": measure_snr(ref, rec, sr),
         "correlation": measure_correlation(ref, rec),
         "mel_distance": measure_mel_distance(ref, rec, sr),
+        "stereo_decorrelation": measure_stereo_decorrelation(ref, rec, sr),
     }
     return results
