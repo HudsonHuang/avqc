@@ -29,5 +29,14 @@
   "source": "ModelScope facebook/encodec_48khz (transformers format), downloaded 2026-12-08 for the 48 kHz tier",
   "structure": "joint stereo (encoder.layers.0.conv.weight [32,2,7]), 16 quantizers, codebook 1024",
   "verified_at": "2026-12-08"
+ },
+ "hunyuan_foley_dacvae": {
+  "path": "models/hunyuan_foley/vae_128d_48k.pth",
+  "bytes": 1486465965,
+  "md5": "b3a74a1c8634e1c3d65144726d0a487e",
+  "source": "ModelScope Tencent-Hunyuan/HunyuanVideo-Foley vae_128d_48k.pth, downloaded 2026-12-09 for the 48 kHz tier",
+  "structure": "official DAC-VAE, continuous=True, mono (encoder in_channels=1, decoder out=1), latent 128d, hop 960 -> 50 Hz, 371.59 M params",
+  "load_method": "official dac_vae code (vendored, fetched via jsdelivr) + audiotools shim; torch.load(weights_only=True) -> DAC(**metadata.kwargs) -> load_state_dict(strict=True)",
+  "verified_at": "2026-12-09"
  }
 }

@@ -111,7 +111,7 @@ This is the project's quality bar: measure, then audit the measurement.
 
 ## Status
 
-- v0.1 metric library: implemented, 208 unit tests passing.
+- v0.1 metric library: implemented, 213 unit tests passing.
 - VAE round-trip (H3 AudioVAE vs SAO 1.0, common 32 kHz analysis rate):
   [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md).
 - Latent geometry hand-off, cross-VAE (H3 / SAO 1.0 / SA3 SAME): L2 norms,
@@ -130,6 +130,11 @@ This is the project's quality bar: measure, then audit the measurement.
   (H3 9/10, SAO 0/10, SA3 1/10), scored through a separate pair path
   (`analyze_pair` → `score_audio_pair`):
   [`docs/stereo-itd-ild-2026-12-08.md`](docs/stereo-itd-ild-2026-12-08.md).
+- HunyuanVideo-Foley DAC-VAE round-trip (5th encoder, first generative video
+  model): mono codec (io_channels=1 from the weights), measured 128d x 50 Hz
+  (hop 960, not the 512/93.75 guess), delivered as dual-mono; per-channel
+  diagnostic reproduces the H3 decorrelation mechanism (8/10):
+  [`docs/hunyuan-foley-vae-2026-12-08.md`](docs/hunyuan-foley-vae-2026-12-08.md).
 - Pair-path bandwidth is now reference-relative (`bandwidth_pair`, severity floor
   from the reference) so a decode can never outscore its own reference; every
   scored flag declares a relative/absolute scope (methodology **v0.3**, §7.8).

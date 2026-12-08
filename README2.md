@@ -6,19 +6,20 @@
 
 `av-bench/` = **AVQC**：音视频生成的「音频质量 + 音视频联动」测量库 + benchmark。定位是评测基础设施（可解释、带校准、CPU 可跑），不是又一个视觉排行榜。背景、竞争点、MVP 计划见 [`docs/proposal-v0.md`](docs/proposal-v0.md)。
 
-**一句话状态：工具 v0.1 完成（208 单测）；4 条 MAGI-2 样片已审计；benchmark 协议已写；模型榜单未开跑（等账号/人评）。**
+**一句话状态：工具 v0.1 完成（213 单测）；4 条 MAGI-2 样片已审计；benchmark 协议已写；模型榜单未开跑（等账号/人评）。**
 
 ## 1. 当前状态
 
 | 模块 | 状态 | 入口 |
 |---|---|---|
 | 测量库 `avqc` | v0.1：响度/TP、带宽、立体声、相位、断音、频谱纹理、同步（带置信度） | [`avqc/`](avqc/) · [`README.md`](README.md) |
-| 测试 | **208 passed**（合成信号验证数学正确性） | [`tests/`](tests/) |
+| 测试 | **213 passed**（合成信号验证数学正确性） | [`tests/`](tests/) |
 | 合成校准集 | 7 类已知缺陷 clip + `labels.json`，全部命中 | [`scripts/make_demo_media.py`](scripts/make_demo_media.py) |
 | MAGI-2 审计 | 4 条样片：规格/频谱/指标/协议修改 | [`docs/magi2-sample-audit.md`](docs/magi2-sample-audit.md) |
 | VAE 往返横评 | H3 AudioVAE vs SAO 1.0，统一 32 kHz 口径，n=10 | [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md) |
 | Latent 几何交接 | H3 / SAO / **SA3** 三家：L2 范数 / PR / κ(Σ) / 特征谱 / top-k 方差 + 各向同性采样参照，带与研究员实现的 cross_check | [`docs/latent-stats-2026-12-08.json`](docs/latent-stats-2026-12-08.json) · [说明](docs/latent-stats-2026-12-08.md) |
 | 立体声/相位（分频段） | ILD / IPD / 中侧 SNR / ITD，按 duplex 分组；低相干带 IPD 显式 n/a；`stereo_decorrelated` 抓塌陷（H3 9/10、SAO 0/10、SA3 1/10）；pair 路径出 `score_audio_pair` | [`docs/stereo-itd-ild-2026-12-08.md`](docs/stereo-itd-ild-2026-12-08.md) |
+| 混元 DAC-VAE 往返 | 48k 档第 5 家：单声道 VAE（io=1）、实测 128d×50 Hz（hop 960）、交付为双单声道；逐声道诊断触发脱钩 8/10 | [`docs/hunyuan-foley-vae-2026-12-08.md`](docs/hunyuan-foley-vae-2026-12-08.md) |
 | 带宽相对化（v0.3） | pair 路径改 `bandwidth_pair`（相对参考 + 严重度下限）；恒等性与「不比参考宽松」40/40 通过 | methodology §7.8 · [`docs/full-metrics-2026-12-08.md`](docs/full-metrics-2026-12-08.md) |
 | 立体声两模式 | 脱钩 vs 收窄：gap 被内容混淆（−0.736），side 能量比无混淆（0.040）；候选阈值 −1 dB，**未加 flag**，报 Chief 决策 | [`docs/stereo-narrowing-analysis-2026-12-08.md`](docs/stereo-narrowing-analysis-2026-12-08.md) |
 | Encodec 48k 往返 | 48 kHz 档冒烟 + 非生成 codec 基线；联合编码、flag 不触发（对照组）；side SNR 降 5.7 dB 是另一种缺陷 | [`docs/encodec48k-2026-12-08.md`](docs/encodec48k-2026-12-08.md) |
@@ -43,7 +44,7 @@
 
 ```bash
 cd av-bench
-.venv/bin/python -m pytest -q                      # 208 passed
+.venv/bin/python -m pytest -q                      # 213 passed
 .venv/bin/python scripts/make_demo_media.py --out examples/sample
 .venv/bin/avqc scan --input examples/sample --out report
 .venv/bin/avqc scan --input examples/magi2 --out report-magi2
