@@ -1,6 +1,6 @@
 # 立体声 / 相位指标：ILD、IPD、中侧分离、ITD（三家 VAE）
 
-> 生成时间 2026-12-08T23:19:15+0800 · 由 `scripts/stereo_report.py` 自动生成，勿手改表格。
+> 生成时间 2026-12-08T23:19:36+0800 · 由 `scripts/stereo_report.py` 自动生成，勿手改表格。
 > 数据：`data/recon10_1020`（H3 @32k）、`data/recon_sao`（SAO @44.1k）、`data/recon_sa3`（SA3 @44.1k）；同一 10–20 s 窗口、10 首 MUSDB 片段。
 
 ## 0 口径（与包内 `avqc/metrics/stereo.py` 一致）
