@@ -65,6 +65,7 @@ cd /Users/juju/Documents/Jobs/av-bench
 curl -L -o models/sao/model.safetensors \
   "https://modelscope.cn/models/stabilityai/stable-audio-open-1.0/resolve/master/model.safetensors"
 # 期望大小：4,853,889,016 B（model_config.json 已保留在 models/sao/）
+# 期望 md5：ca91bde8a07f0a12e5c379246a2a5b24（2026-12-08 重下实测，先比 md5 再跑）
 
 # 2) 依赖（一次性）
 pip install stable-audio-tools==0.0.19 alias-free-torch einops einops-exts \

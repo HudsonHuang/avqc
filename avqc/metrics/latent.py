@@ -57,7 +57,7 @@ from typing import Dict, Iterable, List, Sequence
 import numpy as np
 
 #: Bump when a definition above changes; reports must quote it.
-LATENT_STATS_SCHEMA = 1
+LATENT_STATS_SCHEMA = 2
 
 #: Band edges along the frame axis, in cycles per frame (0 = DC, 0.5 = Nyquist).
 TEMPORAL_PSD_BAND_EDGES_CPF: Sequence[float] = (0.0, 0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.5)
@@ -76,9 +76,9 @@ def _as_latent_matrix(z: np.ndarray) -> np.ndarray:
     return arr
 
 
-def _norm_stats(norms: np.ndarray) -> Dict[str, float]:
+def _norm_stats(norms: np.ndarray, ddof: int = 0) -> Dict[str, float]:
     mean = float(norms.mean())
-    std = float(norms.std())
+    std = float(norms.std(ddof=ddof))
     return {
         "mean": mean,
         "std": std,
@@ -91,20 +91,25 @@ def _norm_stats(norms: np.ndarray) -> Dict[str, float]:
     }
 
 
-def latent_geometry(z: np.ndarray, frame_rate_hz: float | None = None) -> Dict:
+def latent_geometry(z: np.ndarray, frame_rate_hz: float | None = None, ddof: int = 0) -> Dict:
     """Full geometry report for one encoded clip of shape ``[C, T]``.
 
     ``frame_rate_hz`` only annotates the temporal bands; every statistic is
     computed in cycles-per-frame so the number itself does not depend on it.
+    ``ddof`` selects the covariance denominator ``T - ddof`` and the norm-std
+    correction; the ratio statistics (PR, kappa, shares) are scale-invariant,
+    so ``ddof`` only shifts the norm std and the absolute eigenvalues.
     """
     arr = _as_latent_matrix(z)
     channels, frames = arr.shape
 
+    if frames - ddof < 1:
+        raise ValueError(f"ddof={ddof} leaves no degrees of freedom for {frames} frames")
     norms = np.linalg.norm(arr, axis=0)
-    norm_stats = _norm_stats(norms)
+    norm_stats = _norm_stats(norms, ddof=ddof)
 
     centred = arr - arr.mean(axis=1, keepdims=True)
-    cov = centred @ centred.T / frames
+    cov = centred @ centred.T / (frames - ddof)
     lam = np.linalg.eigvalsh(cov)[::-1]  # descending
     lam = np.maximum(lam, 0.0)
     lam_sum = float(lam.sum())
@@ -184,7 +189,9 @@ def latent_geometry(z: np.ndarray, frame_rate_hz: float | None = None) -> Dict:
     }
 
 
-def pooled_geometry(latents: Iterable[np.ndarray], frame_rate_hz: float | None = None) -> Dict:
+def pooled_geometry(
+    latents: Iterable[np.ndarray], frame_rate_hz: float | None = None, ddof: int = 0
+) -> Dict:
     """Geometry of all frames pooled across clips (concatenate along frames).
 
     Use this for the distribution-level answer; use :func:`latent_geometry`
@@ -196,7 +203,9 @@ def pooled_geometry(latents: Iterable[np.ndarray], frame_rate_hz: float | None =
     channels = {m.shape[0] for m in mats}
     if len(channels) != 1:
         raise ValueError(f"all latents must share the channel count, got {sorted(channels)}")
-    return latent_geometry(np.concatenate(mats, axis=1), frame_rate_hz=frame_rate_hz)
+    return latent_geometry(
+        np.concatenate(mats, axis=1), frame_rate_hz=frame_rate_hz, ddof=ddof
+    )
 
 
 def zscore_channels(z: np.ndarray, mean: Sequence[float], std: Sequence[float]) -> np.ndarray:

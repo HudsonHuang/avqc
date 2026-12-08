@@ -6,18 +6,18 @@
 
 `av-bench/` = **AVQC**：音视频生成的「音频质量 + 音视频联动」测量库 + benchmark。定位是评测基础设施（可解释、带校准、CPU 可跑），不是又一个视觉排行榜。背景、竞争点、MVP 计划见 [`docs/proposal-v0.md`](docs/proposal-v0.md)。
 
-**一句话状态：工具 v0.1 完成（54 单测）；4 条 MAGI-2 样片已审计；benchmark 协议已写；模型榜单未开跑（等账号/人评）。**
+**一句话状态：工具 v0.1 完成（56 单测）；4 条 MAGI-2 样片已审计；benchmark 协议已写；模型榜单未开跑（等账号/人评）。**
 
 ## 1. 当前状态
 
 | 模块 | 状态 | 入口 |
 |---|---|---|
 | 测量库 `avqc` | v0.1：响度/TP、带宽、立体声、相位、断音、频谱纹理、同步（带置信度） | [`avqc/`](avqc/) · [`README.md`](README.md) |
-| 测试 | **54 passed**（合成信号验证数学正确性） | [`tests/`](tests/) |
+| 测试 | **56 passed**（合成信号验证数学正确性） | [`tests/`](tests/) |
 | 合成校准集 | 7 类已知缺陷 clip + `labels.json`，全部命中 | [`scripts/make_demo_media.py`](scripts/make_demo_media.py) |
 | MAGI-2 审计 | 4 条样片：规格/频谱/指标/协议修改 | [`docs/magi2-sample-audit.md`](docs/magi2-sample-audit.md) |
 | VAE 往返横评 | H3 AudioVAE vs SAO 1.0，统一 32 kHz 口径，n=10 | [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md) |
-| Latent 几何交接 | 20 条序列的 L2 范数分布 / PR / κ(Σ) / 特征谱 + 高斯参照 | [`docs/latent-stats-2026-12-08.json`](docs/latent-stats-2026-12-08.json) |
+| Latent 几何交接 | H3 + SAO 两家：L2 范数 / PR / κ(Σ) / 特征谱 / top-k 方差，带与研究员参考实现的 cross_check | [`docs/latent-stats-2026-12-08.json`](docs/latent-stats-2026-12-08.json) · [说明](docs/latent-stats-2026-12-08.md) |
 | Demo 产物评测 | 9 条公开 demo，产品级 n/max/min/median | [`docs/demo-eval-2026-12-08.md`](docs/demo-eval-2026-12-08.md) |
 | 前序工作核实 | 4 份带 URL 材料 | [`research/`](research/) |
 | Benchmark 协议 | 60 prompts × 6 系统 × 4 层指标 + 5 天计划 | [`docs/proposal-v0.md`](docs/proposal-v0.md) |
@@ -37,7 +37,7 @@
 
 ```bash
 cd av-bench
-.venv/bin/python -m pytest -q                      # 54 passed
+.venv/bin/python -m pytest -q                      # 56 passed
 .venv/bin/python scripts/make_demo_media.py --out examples/sample
 .venv/bin/avqc scan --input examples/sample --out report
 .venv/bin/avqc scan --input examples/magi2 --out report-magi2

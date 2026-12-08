@@ -1,16 +1,22 @@
-"""Encode MUSDB clips with the H3 audio VAE and dump latent-geometry stats.
+"""Cross-model latent-geometry report for acoustic audio VAEs.
 
-The statistics themselves live in ``avqc.metrics.latent`` (single source of
-truth); this script only runs the encoder and arranges the output.  It is
-resumable: per-clip latents are cached as ``.npy`` under ``--latents``, so
-re-running with ``--stats-only`` recomputes the JSON without the model.
+One vector per latent frame, frames pooled across clips, then the statistics
+the researcher needs to choose between a spherical and an anisotropic-Gaussian
+latent assumption.  The protocol mirrors ``/Users/juju/Documents/olivia/
+h3_latent_spectrum.py`` and ``sao_latent_spectrum.py`` exactly (same 10 MUSDB
+clips, same 10 s at 20% offset, same PR / kappa / spectral-entropy / top-k
+definitions, sample covariance with ddof=1), so the two Bots' numbers can be
+diffed.  ``cross_check`` in the output does that diff automatically.
 
-    python scripts/latent_stats.py                 # encode (cached) + stats
-    python scripts/latent_stats.py --stats-only    # stats from cached npy
-    python scripts/latent_stats.py --force         # re-encode everything
+    python scripts/latent_stats.py                 # encode (cached) + report
+    python scripts/latent_stats.py --stats-only     # report from cached npy
+    python scripts/latent_stats.py --encoder h3_audiovae --force
 
-Output: ``docs/latent-stats-<date>.json`` -- the hand-off file for the latent
-geometry question (spherical / equimodular vs anisotropic Gaussian).
+Latents are cached per clip as ``.npy`` so ``--stats-only`` never loads a
+model.  Checkpoints are NOT kept around: re-download commands live in
+docs/roundtrip-h3-vs-sao-2026-12-08.md §6.
+
+Output: docs/latent-stats-2026-12-08.json (schema 2, one entry per VAE).
 """
 
 from __future__ import annotations
@@ -30,27 +36,222 @@ from scipy.signal import resample_poly
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "models"))
 
-from avqc.metrics.latent import (  # noqa: E402
-    LATENT_STATS_SCHEMA,
-    latent_geometry,
-    pooled_geometry,
-    zscore_channels,
-)
+from avqc.metrics.latent import LATENT_STATS_SCHEMA, latent_geometry  # noqa: E402
 
-DEFINITIONS = {
-    "frame_vector": "z[:, t] of a [C, T] latent matrix; C = latent channels, T = frames",
-    "frame_rate": "sample_rate / hop_length; one frame per hop",
-    "l2_norm": "||z[:, t]||_2 over frames; cv = std/mean",
-    "sphericity_ratio": "observed norm cv / norm cv implied by the fitted covariance "
-    "(sqrt(sum lam^2)/(sqrt2*sum lam)); < 1 = more constant than a Gaussian, ~1 = Gaussian",
-    "covariance": "Sigma = Zc @ Zc.T / T with Zc = z - mean(z, axis=1) (mean removed over time)",
-    "participation_ratio": "(sum lam)^2 / sum lam^2; = C isotropic, = 1 rank-1",
-    "effective_rank": "exp(-sum p log p), p = lam / sum lam",
-    "condition_number": "lam_max / lam_min of Sigma; large = thin ellipsoid",
-    "eigenvalue_spectrum": "lam / sum lam, descending",
-    "temporal_psd": "mean |rfft(zc)|^2 over channels, share per band (cycles per frame)",
-    "normalized": "(z - latents_mean) / latents_std per channel, constants from the checkpoint config",
+SECONDS = 10.0
+START_FRAC = 0.2
+DD0F = 1  # sample covariance, to match the reference implementation
+
+ENCODERS = {
+    "h3_audiovae": {
+        "name": "MiniMax H3 AudioVAE",
+        "kind": "h3",
+        "checkpoint_dir": "models/h3vae2",
+        "checkpoint_file": "model.safetensors",
+        "cache_dir": "data/latents_h3",
+        "native_sample_rate": 32000,
+        "hop_length": 800,
+        "latent_dim": 32,
+        "channel_mode": "mono_per_channel",
+        "sampling": "10 MUSDB tracks x 10 s (20% offset); left/right encoded independently "
+        "-> 400 frames per channel per track = 8000 vectors",
+    },
+    "sao_1_0_vae": {
+        "name": "Stable Audio Open 1.0 VAE",
+        "kind": "sao",
+        "checkpoint_dir": "models/sao",
+        "checkpoint_file": "model.safetensors",
+        "cache_dir": "data/latents_sao",
+        "native_sample_rate": 44100,
+        "hop_length": 2048,
+        "latent_dim": 64,
+        "channel_mode": "stereo",
+        "sampling": "10 MUSDB tracks x 10 s (20% offset); the VAE is stereo -> "
+        "215 frames per track = 2150 vectors",
+    },
 }
+
+#: models that were checked but cannot be measured; kept in the report so the
+#: gap is visible instead of silently missing.
+UNAVAILABLE = {
+    "sa3": {
+        "name": "Stable Audio 3 (SA3) / SAME autoencoder",
+        "status": "unavailable",
+        "reason": "checked 2026-12-08: huggingface.co times out from this machine; the only reachable "
+        "SA3 weights are modelscope stabilityai/stable-audio-3-medium, a single 9.2 GB combined "
+        "checkpoint (DiT + SAME codec) with no separate codec file and no local loader code. "
+        "Pulling 9.2 GB to extract one codec would be forcing the number, so it is marked "
+        "unavailable instead.",
+        "what_would_unblock": "a standalone SAME codec checkpoint plus stable-audio-3 loader code",
+    },
+    "step_audio_tokenizer": {
+        "name": "Step-Audio 2 speech tokenizer",
+        "status": "unavailable",
+        "reason": "pure encoder: outputs discrete token indices, no decoder released -> "
+        "no continuous latent trajectory to measure (see roundtrip doc §3)",
+    },
+}
+
+REFERENCE = {
+    "h3_audiovae": {
+        "implementation": "/Users/juju/Documents/olivia/h3_latent_spectrum.py",
+        "result": "/Users/juju/Documents/olivia/h3_latent_spectrum.json",
+    },
+    "sao_1_0_vae": {
+        "implementation": "/Users/juju/Documents/olivia/sao_latent_spectrum.py",
+        "result": "/Users/juju/Documents/olivia/sao_latent_spectrum.json",
+    },
+}
+
+
+# --------------------------------------------------------------------------
+# encoders
+# --------------------------------------------------------------------------
+def load_encoder(spec: dict):
+    if spec["kind"] == "h3":
+        from h3vae2.minimax_h3_audio_vae import MiniMaxH3AudioVAE
+
+        return MiniMaxH3AudioVAE.from_pretrained(os.path.join(ROOT, spec["checkpoint_dir"])).model
+    if spec["kind"] == "sao":
+        from safetensors.torch import load_file
+        from stable_audio_tools.models.autoencoders import create_autoencoder_from_config
+
+        cfg_path = os.path.join(ROOT, spec["checkpoint_dir"], "model_config.json")
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        pt = cfg["model"]["pretransform"]
+        ae = create_autoencoder_from_config({"model": pt["config"], "sample_rate": cfg["sample_rate"]})
+        state = load_file(os.path.join(ROOT, spec["checkpoint_dir"], spec["checkpoint_file"]))
+        sub = {
+            k[len("pretransform.model.") :]: v
+            for k, v in state.items()
+            if k.startswith("pretransform.model.")
+        }
+        ae.load_state_dict(sub, strict=True)
+        return ae.eval()
+    raise ValueError(f"unknown encoder kind {spec['kind']}")
+
+
+def encode_track(spec: dict, model, track: str) -> dict:
+    mix = os.path.join(ROOT, "data/musdb10", track, "mixture.wav")
+    audio, sr = sf.read(mix, always_2d=True)
+    start = int(START_FRAC * len(audio))
+    seg = audio[start : start + int(SECONDS * sr)]
+    if seg.shape[0] < int(SECONDS * 0.5 * sr):
+        raise ValueError(f"segment too short in {mix}")
+
+    if spec["kind"] == "h3":
+        sr32 = spec["native_sample_rate"]
+        x32 = np.stack(
+            [resample_poly(seg[:, c], sr32, sr) for c in range(seg.shape[1])], axis=1
+        ).astype(np.float32)
+        out = {}
+        for c, tag in ((0, "L"), (1, "R")):
+            x = torch.from_numpy(x32[:, c][None, None, :])
+            with torch.no_grad():
+                h = model.encoder(x)
+                if getattr(model, "attn_proj", False):
+                    h = model.pre_block(h.transpose(1, 2)).transpose(1, 2)
+                z = model.mean_proj(h)
+            out[tag] = z[0].numpy()
+        return out
+
+    with torch.no_grad():
+        z = model.encode(torch.from_numpy(seg.T.astype(np.float32))[None])
+    return {"stereo": z[0].numpy()}
+
+
+def load_or_encode(spec: dict, model, tracks, force: bool, stats_only: bool) -> list:
+    os.makedirs(os.path.join(ROOT, spec["cache_dir"]), exist_ok=True)
+    clips = []
+    for track in tracks:
+        for tag in ("L", "R") if spec["channel_mode"] == "mono_per_channel" else ("stereo",):
+            cache = os.path.join(
+                ROOT, spec["cache_dir"], f"{track.replace('/', '_')}__{tag}.npy"
+            )
+            if os.path.exists(cache) and not force:
+                z = np.load(cache)
+            elif stats_only:
+                raise SystemExit(f"missing cached latent {cache}; rerun without --stats-only")
+            else:
+                t0 = time.time()
+                encoded = encode_track(spec, model, track)
+                z = encoded[tag]
+                np.save(cache, z)
+                print(f"  encoded {track} [{tag}] -> {z.shape} in {time.time() - t0:.1f}s", flush=True)
+            clips.append({"name": f"{track}|{tag}", "track": track, "channel": tag, "z": z})
+    return clips
+
+
+# --------------------------------------------------------------------------
+# statistics
+# --------------------------------------------------------------------------
+def summarize(values) -> dict:
+    v = np.asarray([x for x in values if x == x], dtype=np.float64)
+    if v.size == 0:
+        return {"n": 0}
+    return {
+        "n": int(v.size),
+        "min": float(v.min()),
+        "median": float(np.median(v)),
+        "max": float(v.max()),
+    }
+
+
+def encoder_report(key: str, spec: dict, clips: list) -> dict:
+    vectors = np.concatenate([c["z"].T for c in clips], axis=0).astype(np.float64)  # [N, C]
+    stats = latent_geometry(vectors.T, ddof=DD0F)
+    shares = stats["eigenvalue_spectrum"]
+    top_k = {str(k): float(sum(shares[:k])) for k in (1, 4, 8, 16, 32) if k <= len(shares)}
+
+    per_clip = [latent_geometry(c["z"], ddof=DD0F) for c in clips]
+    spread = {
+        "n_clips": len(clips),
+        "pr": summarize([g["participation_ratio"] for g in per_clip]),
+        "kappa": summarize([g["condition_number"] for g in per_clip]),
+        "norm_cv": summarize([g["l2_norm"]["cv"] for g in per_clip]),
+    }
+
+    ckpt = os.path.join(ROOT, spec["checkpoint_dir"], spec["checkpoint_file"])
+    return {
+        "name": spec["name"],
+        "status": "ok",
+        "n_vectors": int(stats["frames"]),
+        "dim": int(stats["channels"]),
+        "norm_mean": round(float(stats["l2_norm"]["mean"]), 6),
+        "norm_std": round(float(stats["l2_norm"]["std"]), 6),
+        "norm_cv": round(float(stats["l2_norm"]["cv"]), 6),
+        "pr": round(float(stats["participation_ratio"]), 6),
+        "pr_over_dim": round(float(stats["participation_ratio_frac_of_channels"]), 6),
+        "kappa": round(float(stats["condition_number"]), 6),
+        "effective_rank": round(float(stats["effective_rank"]), 6),
+        "top_k_variance_ratio": top_k,
+        "eigenvalue_spectrum_share": [round(float(v), 8) for v in shares],
+        "norm_quantiles": {
+            "min": float(stats["l2_norm"]["min"]),
+            "p05": float(stats["l2_norm"]["p05"]),
+            "median": float(stats["l2_norm"]["median"]),
+            "p95": float(stats["l2_norm"]["p95"]),
+            "max": float(stats["l2_norm"]["max"]),
+        },
+        "per_clip_spread": spread,
+        "sampling": spec["sampling"],
+        "script": "scripts/latent_stats.py",
+        "checkpoint": {
+            "path": os.path.relpath(ckpt, ROOT),
+            "bytes": os.path.getsize(ckpt) if os.path.exists(ckpt) else None,
+            "md5": md5_of(ckpt) if os.path.exists(ckpt) else None,
+            "native_sample_rate": spec["native_sample_rate"],
+            "hop_length": spec["hop_length"],
+            "frame_rate_hz": round(spec["native_sample_rate"] / spec["hop_length"], 4),
+            "channel_mode": spec["channel_mode"],
+        },
+        "protocol_note": "latent vectors are frames; covariance over vectors with ddof=1; "
+        "dim and frame-rate differ between models, so only within-model or "
+        "dimension-normalised comparisons are meaningful",
+        "reference": REFERENCE.get(key, {}),
+        "cross_check": cross_check(key, stats),
+    }
 
 
 def md5_of(path: str) -> str:
@@ -61,239 +262,121 @@ def md5_of(path: str) -> str:
     return h.hexdigest()
 
 
-def encode_channel(model, audio: np.ndarray) -> np.ndarray:
-    """One 32 kHz mono segment -> [C, T] latent (encoder -> attn_proj -> mean_proj)."""
-    x = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))[None, None, :]
-    with torch.no_grad():
-        h = model.encoder(x)
-        if getattr(model, "attn_proj", False):
-            h = model.pre_block(h.transpose(1, 2)).transpose(1, 2)
-        z = model.mean_proj(h)
-    return z.numpy()[0].astype(np.float32)
-
-
-def load_segment(path: str, seconds: float, start_frac: float, target_sr: int) -> np.ndarray:
-    """Read mixture, take one segment, resample each channel (no downmix)."""
-    audio, sr = sf.read(path, always_2d=True)
-    start = int(start_frac * len(audio))
-    segment = audio[start : start + int(seconds * sr)]
-    if segment.shape[0] < int(seconds * 0.5 * sr):
-        raise ValueError(f"segment too short in {path}")
-    if sr != target_sr:
-        segment = np.stack(
-            [resample_poly(segment[:, c], target_sr, sr) for c in range(segment.shape[1])], axis=1
-        )
-    return segment
-
-
-def summarize(rows, key):
-    values = [r[key] for r in rows if r[key] == r[key]]  # drop NaN
-    values = np.asarray(values, dtype=np.float64)
-    if values.size == 0:
-        return {"n": 0}
+def cross_check(key: str, stats: dict) -> dict:
+    """Diff our numbers against the researcher's JSON, if it is readable."""
+    ref_path = REFERENCE.get(key, {}).get("result")
+    if not ref_path or not os.path.exists(ref_path):
+        return {"status": "reference_unavailable", "reference": ref_path}
+    with open(ref_path, "r", encoding="utf-8") as f:
+        ref = json.load(f)
+    norm = ref.get("norm") or ref.get("norm_raw") or {}
+    pairs = {
+        "pr": (stats["participation_ratio"], ref.get("participation_ratio")),
+        "kappa": (stats["condition_number"], ref.get("kappa_sigma")),
+        "effective_rank": (stats["effective_rank"], ref.get("effective_rank")),
+        "norm_mean": (stats["l2_norm"]["mean"], norm.get("mean")),
+        "norm_std": (stats["l2_norm"]["std"], norm.get("std")),
+        "norm_cv": (stats["l2_norm"]["cv"], norm.get("cv")),
+    }
+    deltas = {}
+    worst = 0.0
+    for name, (mine, theirs) in pairs.items():
+        if theirs is None:
+            continue
+        rel = abs(mine - theirs) / max(abs(theirs), 1e-12)
+        deltas[name] = {"ours": mine, "reference": theirs, "rel_delta": rel}
+        worst = max(worst, rel)
+    if worst < 1e-9:
+        status = "exact"
+    elif worst < 1e-2:
+        status = "close"
+    else:
+        status = "mismatch"
     return {
-        "n": int(values.size),
-        "min": float(values.min()),
-        "median": float(np.median(values)),
-        "max": float(values.max()),
+        "status": status,
+        "reference": ref_path,
+        "max_rel_delta": worst,
+        "thresholds": {"exact": "1e-9", "close": "1e-2"},
+        "deltas": deltas,
+        "note": "a difference in the ratio statistics would mean a protocol mismatch; a "
+        "difference that also shows up in norm_mean means the latents themselves differ "
+        "(checkpoint revision or encode precision), not the formula",
     }
 
 
-def hop_from_metadata(model_dir: str, config: dict) -> int:
-    """hop = prod(encoder_rates), read from the checkpoint bundle's metadata.
-
-    Deterministic, so ``--stats-only`` never needs to load torch.  The model
-    object is still cross-checked against it when it is loaded.
-    """
-    meta_rel = config.get("source_metadata_path")
-    if not meta_rel:
-        return 0
-    with open(os.path.join(model_dir, meta_rel), "r", encoding="utf-8") as f:
-        meta = json.load(f)
-    rates = meta.get("metadata", {}).get("kwargs", {}).get("encoder_rates")
-    return int(np.prod(rates)) if rates else 0
-
-
+# --------------------------------------------------------------------------
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default=os.path.join(ROOT, "models/h3vae2"))
+    ap.add_argument("--encoder", default="all", help="all | " + " | ".join(ENCODERS))
     ap.add_argument("--tracks", default=os.path.join(ROOT, "data/musdb10/tracks.json"))
-    ap.add_argument("--latents", default=os.path.join(ROOT, "data/latents_h3"))
     ap.add_argument("--out", default=os.path.join(ROOT, "docs/latent-stats-2026-12-08.json"))
-    ap.add_argument("--seconds", type=float, default=10.0)
-    ap.add_argument("--start", type=float, default=0.2, help="segment start as a fraction of the track")
-    ap.add_argument("--force", action="store_true", help="ignore cached latents")
-    ap.add_argument("--stats-only", action="store_true", help="do not load the model; use cached npy")
-    ap.add_argument("--no-hash", action="store_true", help="skip the checkpoint md5")
+    ap.add_argument("--force", action="store_true", help="re-encode instead of using cached npy")
+    ap.add_argument("--stats-only", action="store_true", help="do not load any model")
     args = ap.parse_args()
 
     with open(args.tracks, "r", encoding="utf-8") as f:
         tracks = json.load(f)
-    with open(os.path.join(args.model, "config.json"), "r", encoding="utf-8") as f:
-        config = json.load(f)
-    latents_mean = np.asarray(config["latents_mean"], dtype=np.float64)
-    latents_std = np.asarray(config["latents_std"], dtype=np.float64)
+    keys = list(ENCODERS) if args.encoder == "all" else [args.encoder]
+    for k in keys:
+        if k not in ENCODERS:
+            raise SystemExit(f"unknown encoder {k}; choose from {list(ENCODERS)}")
 
-    os.makedirs(args.latents, exist_ok=True)
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-
-    model = None
-    sample_rate = config["sample_rate"]
-    hop_length = hop_from_metadata(args.model, config)
-    if not args.stats_only:
-        from h3vae2.minimax_h3_audio_vae import MiniMaxH3AudioVAE
-
-        t0 = time.time()
-        vae = MiniMaxH3AudioVAE.from_pretrained(args.model)
-        model = vae.model
-        # DacAudioVAE sets hop_length = prod(encoder_rates); the Encoder itself
-        # does not expose it, and np.prod([]) == 1 is a silent trap.
-        model_hop = int(getattr(model, "hop_length", 0) or 0)
-        if model_hop != hop_length:
-            raise SystemExit(
-                f"hop mismatch: metadata says {hop_length}, model says {model_hop}; refusing to guess"
-            )
-        print(f"loaded model in {time.time() - t0:.1f}s hop={hop_length}", flush=True)
-    if hop_length <= 1:
-        raise SystemExit("could not determine hop_length; rerun without --stats-only")
-
-    latents = {}
-    for track in tracks:
-        for ch, tag in ((0, "L"), (1, "R")):
-            key = (track, tag)
-            cache = os.path.join(args.latents, f"{track.replace('/', '_')}__{tag}.npy")
-            if os.path.exists(cache) and not args.force:
-                latents[key] = np.load(cache)
-                continue
-            if args.stats_only:
-                raise SystemExit(f"missing cached latent {cache}; rerun without --stats-only")
-            mix = os.path.join(ROOT, "data/musdb10", track, "mixture.wav")
-            segment = load_segment(mix, args.seconds, args.start, sample_rate)
-            t1 = time.time()
-            z = encode_channel(model, segment[:, ch])
-            np.save(cache, z)
-            latents[key] = z
-            print(f"encoded {track} {tag} -> {z.shape} in {time.time() - t1:.1f}s", flush=True)
-
-    frame_rate = sample_rate / hop_length if hop_length else None
-    if frame_rate is None:
-        raise SystemExit("no hop_length available; rerun without --stats-only to regenerate latents")
-
-    per_sequence = []
-    for (track, tag), z in latents.items():
-        raw = latent_geometry(z, frame_rate_hz=frame_rate)
-        norm = latent_geometry(zscore_channels(z, latents_mean, latents_std), frame_rate_hz=frame_rate)
-        per_sequence.append(
-            {"track": track, "channel": tag, "frames": raw["frames"], "raw": raw, "normalized": norm}
-        )
-
-    pooled_raw = pooled_geometry(latents.values(), frame_rate_hz=frame_rate)
-    pooled_norm = pooled_geometry(
-        [zscore_channels(z, latents_mean, latents_std) for z in latents.values()],
-        frame_rate_hz=frame_rate,
-    )
-
-    # Reference points so the numbers can be read without a scoreboard:
-    # an isotropic C-dim Gaussian of the same length has these statistics.
-    channels = int(config["latent_channels"])
-    isotropic_reference = {
-        "norm_cv_expected": float(1.0 / np.sqrt(2.0 * channels)),
-        "participation_ratio_expected": channels,
-        "sphericity_ratio_expected": 1.0,
-        "condition_number_expected": "~1 in the limit of infinite frames; ~2-5 with T=400, C=32",
-        "reading": "sphericity_ratio < 1 means the radii are more constant than a Gaussian with the "
-        "same covariance; PR/C is the share of dimensions that carry variance",
-    }
-    empirical_std = np.mean([z.std(axis=1) for z in latents.values()], axis=0)
-    std_ratio = empirical_std / latents_std
-    std_ratio_block = {
-        "per_channel": [float(v) for v in std_ratio],
-        "min": float(std_ratio.min()),
-        "median": float(np.median(std_ratio)),
-        "max": float(std_ratio.max()),
-        "reading": "empirical per-channel std / checkpoint latents_std; ~1 means this data is in the "
-        "distribution the checkpoint constants were fit on",
-    }
-
-    def summary_block(which: str) -> dict:
-        rows = [r[which] for r in per_sequence]
-        return {
-            "n_sequences": len(rows),
-            "participation_ratio": summarize(rows, "participation_ratio"),
-            "condition_number": summarize(rows, "condition_number"),
-            "effective_rank": summarize(rows, "effective_rank"),
-            "norm_cv": summarize([r["l2_norm"] for r in rows], "cv"),
-            "sphericity_ratio": summarize([r["sphericity"] for r in rows], "ratio"),
-            "top1_eigen_share": summarize([r["eigenvalue_share_top"] for r in rows], "top1"),
-        }
-
-    ckpt = os.path.join(args.model, config["source_safetensors_path"])
-    doc = {
-        "schema": LATENT_STATS_SCHEMA,
+    report = {
+        "schema": 2,
+        "avqc_metric_schema": LATENT_STATS_SCHEMA,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "purpose": (
-            "Latent geometry for deciding between a spherical/equimodular latent "
-            "assumption and an anisotropic-Gaussian one. Report numbers, not verdicts."
-        ),
-        "encoder": {
-            "name": "MiniMax H3 AudioVAE (checkpoint only; DAC-lineage encoder + BigVGAN decoder)",
-            "checkpoint_dir": os.path.relpath(args.model, ROOT),
-            "loaded_file": config["source_safetensors_path"],
-            "checkpoint_bytes": os.path.getsize(ckpt),
-            "checkpoint_md5": None if args.no_hash else md5_of(ckpt),
-            "sample_rate": sample_rate,
-            "hop_length": hop_length,
-            "frame_rate_hz": frame_rate,
-            "latent_channels": int(config["latent_channels"]),
-            "latent_dim": int(getattr(model, "latent_dim", 0)) if model is not None else None,
-            "attn_proj": bool(getattr(model, "attn_proj", None)) if model is not None else None,
-            "latents_std_ratio": std_ratio_block,
+        "purpose": "latent geometry of acoustic audio VAEs, for deciding between a "
+        "spherical/equimodular latent assumption and an anisotropic Gaussian one. "
+        "Numbers only; the verdict belongs to the researcher.",
+        "protocol": {
+            "data": "MUSDB18-HQ 10-track subset (ModelScope mirror danjacobellis/musdb18HQ), "
+            "mixture.wav only",
+            "clip": f"{SECONDS:g} s starting at {START_FRAC:.0%} of each track",
+            "vectorisation": "one vector per latent frame; frames from all clips pooled",
+            "covariance": "Sigma = (Zc^T Zc) / (n-1), Zc = z - mean(z, axis=0)",
+            "pr": "(sum lam)^2 / sum lam^2",
+            "kappa": "lam_max / lam_min",
+            "effective_rank": "exp(-sum p log p), p = lam / sum lam",
+            "top_k_variance_ratio": "sum(lam[:k]) / sum(lam)",
+            "norm": "||z_t||_2 with std(ddof=1)",
+            "reference_implementations": [
+                "/Users/juju/Documents/olivia/h3_latent_spectrum.py",
+                "/Users/juju/Documents/olivia/sao_latent_spectrum.py",
+            ],
         },
-        "data": {
-            "bench": "MUSDB18-HQ 10-track subset (ModelScope mirror danjacobellis/musdb18HQ)",
-            "track_count": len(tracks),
-            "tracks": [t.replace("/", "_") for t in tracks],
-            "segment": f"{args.seconds:g} s starting at {args.start:.0%} of each track",
-            "source": "mixture.wav only",
-            "channels": "left and right encoded independently (no downmix)",
-            "analysis_rate_hz": sample_rate,
-            "note": "n counts sequences (tracks x 2 channels); the two channels of a track are not independent",
-        },
-        "definitions": DEFINITIONS,
-        "isotropic_reference": isotropic_reference,
-        "summary": {"raw": summary_block("raw"), "normalized": summary_block("normalized")},
-        "pooled": {"raw": pooled_raw, "normalized": pooled_norm},
-        "per_sequence": per_sequence,
-        "notes": [
-            "10 tracks x 10 s x 2 channels = 20 sequences from one dataset; not a full evaluation.",
-            "Normalized stats use the checkpoint's latents_mean/latents_std (per channel), which is the "
-            "distribution a diffusion model would actually see. Raw stats describe the encoder output.",
-            "L/R are encoded independently, so this file says nothing about cross-channel (spatial) structure.",
-            "Sampling bias: a per-sequence covariance is estimated from 400 frames for C=32 channels. "
-            "Eigenvalue sampling noise inflates condition_number and deflates sphericity_ratio per sequence. "
-            "Quote the pooled figure (8000 frames) for a distribution-level claim; per-sequence "
-            "min/median/max show spread across clips, not independent estimates of the same quantity.",
-            "SAO 1.0 VAE latent stats are still missing: its checkpoint was deleted under resource "
-            "discipline; re-download is documented in docs/roundtrip-h3-vs-sao-2026-12-08.md §6.",
-        ],
+        "common_analysis_rate_note": "each VAE is measured at its own native sample rate; latent "
+        "dim and frame rate are model properties, not analysis choices",
+        "vaes": {},
+        "unavailable": UNAVAILABLE,
     }
 
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
-    print(f"wrote {os.path.relpath(args.out, ROOT)}", flush=True)
-    for which in ("raw", "normalized"):
-        s = doc["summary"][which]
+    for key in keys:
+        spec = ENCODERS[key]
+        print(f"[{key}] {spec['name']}", flush=True)
+        model = None
+        if not args.stats_only:
+            t0 = time.time()
+            model = load_encoder(spec)
+            print(f"  model loaded in {time.time() - t0:.1f}s", flush=True)
+        clips = load_or_encode(spec, model, tracks, args.force, args.stats_only)
+        report["vaes"][key] = encoder_report(key, spec, clips)
+        v = report["vaes"][key]
         print(
-            which,
-            "PR median %.2f [%.2f, %.2f]" % (
-                s["participation_ratio"]["median"],
-                s["participation_ratio"]["min"],
-                s["participation_ratio"]["max"],
-            ),
-            "kappa median %.3g" % s["condition_number"]["median"],
-            "normCV median %.3g" % s["norm_cv"]["median"],
+            "  n=%d dim=%d PR=%.3f kappa=%.3f rank=%.2f"
+            % (v["n_vectors"], v["dim"], v["pr"], v["kappa"], v["effective_rank"]),
             flush=True,
         )
+        cc = v["cross_check"]
+        print(
+            "  cross_check: %s max_rel_delta=%.3g"
+            % (cc.get("status"), cc.get("max_rel_delta", float("nan"))),
+            flush=True,
+        )
+
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False, indent=1)
+    print(f"wrote {os.path.relpath(args.out, ROOT)}", flush=True)
     return 0
 
 

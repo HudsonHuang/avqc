@@ -134,3 +134,20 @@ def test_slow_envelope_concentrates_low_band(rng):
 
 def test_schema_constant_is_exported():
     assert LATENT_STATS_SCHEMA >= 1
+
+
+def test_ddof_shifts_scale_not_ratios(rng):
+    z = rng.standard_normal((8, 500))
+    g0 = latent_geometry(z, ddof=0)
+    g1 = latent_geometry(z, ddof=1)
+    assert g1["participation_ratio"] == pytest.approx(g0["participation_ratio"], rel=1e-12)
+    assert g1["condition_number"] == pytest.approx(g0["condition_number"], rel=1e-12)
+    assert g1["effective_rank"] == pytest.approx(g0["effective_rank"], rel=1e-12)
+    assert g1["l2_norm"]["std"] / g0["l2_norm"]["std"] == pytest.approx(
+        np.sqrt(500 / 499), rel=1e-12
+    )
+
+
+def test_ddof_larger_than_frames_rejected():
+    with pytest.raises(ValueError):
+        latent_geometry(np.zeros((4, 3)), ddof=3)
