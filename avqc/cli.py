@@ -12,6 +12,7 @@ import sys
 from typing import List, Optional
 
 from . import __version__
+from .metrics import compare_pair
 from .pipeline import scan
 from .report import write_report
 
@@ -41,6 +42,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scan_p.add_argument("--progress", action="store_true", help="print progress")
     scan_p.add_argument("--quiet", action="store_true", help="only print the output paths")
 
+    cmp_p = sub.add_parser("compare", help="compare a reference and a reconstruction (bug screening)")
+    cmp_p.add_argument("--ref", nargs="+", required=True, help="reference wav file(s)")
+    cmp_p.add_argument("--rec", nargs="+", required=True, help="reconstructed wav file(s), same order")
+    cmp_p.add_argument("--out", "-o", default="compare.json", help="output JSON path")
+    cmp_p.add_argument("--quiet", action="store_true", help="only write JSON")
+
     sub.add_parser("version", help="print version")
     return parser
 
@@ -50,6 +57,34 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command in (None, "version"):
         print(f"avqc {__version__}")
+        return 0
+
+    if args.command == "compare":
+        if len(args.ref) != len(args.rec):
+            print("avqc: --ref and --rec must have the same number of files", file=sys.stderr)
+            return 2
+        rows = []
+        for ref_path, rec_path in zip(args.ref, args.rec):
+            results = compare_pair(ref_path, rec_path)
+            rows.append({
+                "ref": ref_path,
+                "rec": rec_path,
+                "metrics": {k: v.to_dict() for k, v in results.items()},
+            })
+            if not args.quiet:
+                st = results["structure"]
+                print(
+                    f"{ref_path} -> {rec_path}: "
+                    f"structure={int(st.value)} mismatch(es), "
+                    f"SNR={results['snr'].value:.2f} dB, "
+                    f"r={results['correlation'].value:.3f}, "
+                    f"mel={results['mel_distance'].value:.2f} dB"
+                )
+        import json
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh, ensure_ascii=False, indent=1)
+        if not args.quiet:
+            print(f"avqc: compare -> {args.out}")
         return 0
 
     if args.command == "scan":

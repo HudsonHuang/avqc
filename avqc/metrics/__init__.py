@@ -13,6 +13,13 @@ from .loudness import measure_loudness
 from .phase import measure_phase
 from .stereo import measure_stereo
 from .sync import measure_sync
+from .reconstruct import (
+    compare_pair,
+    measure_correlation,
+    measure_mel_distance,
+    measure_snr,
+    measure_structure,
+)
 
 AUDIO_METRICS = {
     "loudness": measure_loudness,
@@ -22,8 +29,21 @@ AUDIO_METRICS = {
     "artifacts": measure_artifacts,
 }
 
+RECONSTRUCTION_METRICS = {
+    "structure": measure_structure,
+    "snr": measure_snr,
+    "correlation": measure_correlation,
+    "mel_distance": measure_mel_distance,
+}
+
 __all__ = [
     "AUDIO_METRICS",
+    "RECONSTRUCTION_METRICS",
+    "compare_pair",
+    "measure_structure",
+    "measure_snr",
+    "measure_correlation",
+    "measure_mel_distance",
     "measure_loudness",
     "measure_bandwidth",
     "measure_stereo",

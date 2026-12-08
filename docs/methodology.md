@@ -182,6 +182,27 @@ carry a confidence**.
 
 ---
 
+## 7.5 Reconstruction checks (bug screening, not quality)
+
+Used only when comparing a decode against its own input (codec/VAE round-trip).
+Purpose: **catch implementation mistakes before trusting any quality number.**
+
+- `structure`: duration / sample rate / channel count of decode vs reference.
+  Any mismatch is a `*_mismatch` flag; a score is meaningless until this is 0.
+- `snr`: 10·log10(Σref² / Σ(ref−rec)²) per channel, mean as headline. Negative
+  values mean the decode is farther from the reference than silence would be.
+- `correlation`: zero-lag Pearson r per channel.
+- `mel_distance`: mean |log-mel(ref) − log-mel(rec)| in dB (64 mels, n_fft 1024,
+  hop 256). Sensitive to spectral tilt and bandwidth loss, insensitive to small
+  time shifts.
+
+Failure modes: a deliberate time shift or polarity flip is reported as low SNR
+and correlation but is not a reconstruction defect unless the task requires
+sample alignment — check `structure` and listen before flagging. Mel distance
+is not comparable across sample rates (it is computed at the native rate).
+
+These are **not** perceptual metrics and never enter the leaderboard score.
+
 ## 8. What is intentionally missing in v0.1
 
 - No perceptual MOS model (DNSMOS/UTMOS are speech-domain; AudioBox/MuQ-Eval
