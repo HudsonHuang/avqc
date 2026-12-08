@@ -34,6 +34,8 @@ from avqc.pipeline import analyze_pair  # noqa: E402
 
 DATA = os.path.join(ROOT, "data/recon_encodec48k")
 HIGH = ("2000-4000", "4000-8000")
+ITD_BANDS = ("62.5-125", "125-250", "250-500", "500-1000")
+ILD_BANDS = ("2000-4000", "4000-8000", "8000-14000")
 
 
 def summarize(values) -> dict:
@@ -114,6 +116,12 @@ def main() -> int:
         "coherence_ratio": {band: summarize(v) for band, v in ratios.items()},
         "ipd_mae_deg_4_8k": summarize(ipd_ok["4000-8000"]),
         "itd_delta_us": summarize([abs(r["itd"]["delta_us"]) for r in rows]),
+        "ild_mae_db_itd_group": summarize([
+            st.median([r["ild"][b]["mae_db"] for b in ITD_BANDS if b in r["ild"]]) for r in rows
+        ]),
+        "ild_mae_db_ild_group": summarize([
+            st.median([r["ild"][b]["mae_db"] for b in ILD_BANDS if b in r["ild"]]) for r in rows
+        ]),
         "flagged_tracks": [r["track"] for r in rows if "stereo_decorrelated" in r["pair_flags"]],
         "structure": run.get("structure", {}),
     }
