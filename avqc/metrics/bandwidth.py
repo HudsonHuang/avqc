@@ -42,7 +42,8 @@ import numpy as np
 from ..backend import welch_psd
 from ..types import MetricResult
 
-__all__ = ["average_spectrum", "detect_cutoff", "effective_bandwidth", "measure_bandwidth"]
+__all__ = ["average_spectrum", "detect_cutoff", "effective_bandwidth", "measure_bandwidth",
+           "measure_bandwidth_pair", "most_severe_bandwidth_flag", "BANDWIDTH_SEVERITY"]
 
 # Codecs whose bandwidth is bounded by bitrate; the estimate is deliberately
 # rough (AAC-LC/MP3 stereo: ~15.5-16.5 kHz @128k, ~19 kHz @192k, ~20 kHz @256k).
@@ -212,4 +213,86 @@ def measure_bandwidth(
             result.flag("bandwidth_limited")
         elif bw < 20000 and fs >= 44100:
             result.flag("bandwidth_slightly_limited")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Reference-relative bandwidth (pair path only)
+# ---------------------------------------------------------------------------
+#
+# On the reference-free path the bandwidth flags compare a file against the
+# Nyquist/codec ceiling.  That is wrong for a reconstruction: a decoder cannot
+# invent bandwidth the reference did not have, yet a noise floor / cliff
+# detector can make the decode look *wider* than its own reference (observed at
+# 48 kHz: reference 90, decode 96 on the same clip).  The pair path therefore
+# uses a relative quantity and a floor derived from the reference:
+#
+# * quantity: rec rolloff999 / ref rolloff999, same estimator on both (never
+#   compare a cliff-based number against a rolloff-based one);
+# * relative flags: bandwidth_loss (< 0.90), bandwidth_loss_severe (< 0.75);
+# * severity floor: the emitted flag is the most severe of the reference's own
+#   absolute verdict, the decode's absolute verdict, and the relative verdict.
+#   The floor implements "a reconstruction is never judged more leniently than
+#   its own reference".
+
+BANDWIDTH_SEVERITY = (
+    "bandwidth_unverified",
+    "codec_bandwidth_ceiling",
+    "bandwidth_slightly_limited",
+    "bandwidth_limited",
+    "bandwidth_loss",
+    "telephone_band",
+    "bandwidth_loss_severe",
+    "narrowband",
+)
+
+BANDWIDTH_LOSS_RATIO = 0.90
+BANDWIDTH_LOSS_SEVERE_RATIO = 0.75
+
+
+def most_severe_bandwidth_flag(flags) -> Optional[str]:
+    present = [f for f in BANDWIDTH_SEVERITY if f in set(flags)]
+    return present[-1] if present else None
+
+
+def measure_bandwidth_pair(ref_audio: np.ndarray, rec_audio: np.ndarray, sr: int) -> MetricResult:
+    """Relative bandwidth verdict for a reconstruction against its reference.
+
+    ``value`` is rec/ref rolloff999 ratio.  The single emitted flag is the most
+    severe of: reference absolute verdict, decode absolute verdict, relative
+    loss verdict.  On the reference-free path nothing changes.
+    """
+    ref_stats = effective_bandwidth(ref_audio, sr)
+    rec_stats = effective_bandwidth(rec_audio, sr)
+    ref_roll = float(ref_stats["rolloff999_hz"])
+    rec_roll = float(rec_stats["rolloff999_hz"])
+    ratio = rec_roll / ref_roll if ref_roll > 0 else float("nan")
+
+    relative_flags = []
+    if np.isfinite(ratio):
+        if ratio < BANDWIDTH_LOSS_SEVERE_RATIO:
+            relative_flags.append("bandwidth_loss_severe")
+        if ratio < BANDWIDTH_LOSS_RATIO:
+            relative_flags.append("bandwidth_loss")
+
+    ref_flags = measure_bandwidth(ref_audio, sr).flags
+    rec_flags = measure_bandwidth(rec_audio, sr).flags
+    chosen = most_severe_bandwidth_flag(list(ref_flags) + list(rec_flags) + relative_flags)
+
+    result = MetricResult(name="bandwidth_pair", value=round(float(ratio), 4) if np.isfinite(ratio) else None,
+                          unit="ratio")
+    result.details = {
+        "ref_rolloff999_hz": ref_roll,
+        "rec_rolloff999_hz": rec_roll,
+        "ratio": result.value,
+        "relative_flags": relative_flags,
+        "reference_absolute_flags": list(ref_flags),
+        "decode_absolute_flags": list(rec_flags),
+        "emitted_flag": chosen,
+        "thresholds": {"bandwidth_loss": BANDWIDTH_LOSS_RATIO,
+                       "bandwidth_loss_severe": BANDWIDTH_LOSS_SEVERE_RATIO},
+        "note": "relative to the reference; the reference's own verdict is a severity floor",
+    }
+    if chosen:
+        result.flag(chosen)
     return result

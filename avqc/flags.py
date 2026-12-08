@@ -33,6 +33,8 @@ FLAG_PRODUCERS: Dict[str, Tuple[str, ...]] = {
     "bandwidth_slightly_limited": ("bandwidth",),
     "codec_bandwidth_ceiling": ("bandwidth",),
     "bandwidth_unverified": ("bandwidth",),
+    "bandwidth_loss": ("bandwidth",),
+    "bandwidth_loss_severe": ("bandwidth",),
     "clipping": ("artifacts",),
     "internal_dropout": ("artifacts",),
     "leading_silence": ("artifacts",),
@@ -54,6 +56,62 @@ FLAG_PRODUCERS: Dict[str, Tuple[str, ...]] = {
     "sync_low_confidence": ("sync",),
     # reference-based (only produced on the pair path)
     "stereo_decorrelated": ("stereo",),
+}
+
+
+#: Absolute bandwidth verdicts are replaced on the pair path by
+#: ``bandwidth_pair`` (reference-relative).  They stay in the single-file score.
+PAIR_REPLACED_FLAGS = frozenset({
+    "bandwidth_limited",
+    "bandwidth_slightly_limited",
+    "narrowband",
+    "telephone_band",
+    "no_spectral_content",
+    "codec_bandwidth_ceiling",
+    "bandwidth_unverified",
+})
+
+#: Where each flag's judgment comes from.  "relative" flags need a reference
+#: and only exist on the pair path; "absolute" flags describe a property of the
+#: file itself and remain valid with or without a reference.
+FLAG_SCOPE = {
+    "bandwidth_loss": "relative",
+    "bandwidth_loss_severe": "relative",
+    "stereo_decorrelated": "relative",
+    "bandwidth_limited": "absolute (replaced on pair path by bandwidth_pair)",
+    "bandwidth_slightly_limited": "absolute (replaced on pair path by bandwidth_pair)",
+    "narrowband": "absolute (replaced on pair path by bandwidth_pair)",
+    "telephone_band": "absolute (replaced on pair path by bandwidth_pair)",
+    "no_spectral_content": "absolute (replaced on pair path by bandwidth_pair)",
+    "codec_bandwidth_ceiling": "absolute (replaced on pair path by bandwidth_pair)",
+    "bandwidth_unverified": "absolute (replaced on pair path by bandwidth_pair)",
+    "silent": "absolute (a silent file is silent regardless of the reference)",
+    "very_quiet": "absolute (deliverable loudness is a property of the file)",
+    "too_loud": "absolute (deliverable loudness is a property of the file)",
+    "true_peak_clipping": "absolute (physical clipping, reference-independent)",
+    "true_peak_over": "absolute (physical headroom, reference-independent)",
+    "clipping": "absolute (physical clipping, reference-independent)",
+    "dc_offset": "absolute (physical offset, reference-independent)",
+    "polarity_inverted": "absolute (checked against the reference in phase metric; the flag is physical)",
+    "mono_incompatible": "absolute (how the file folds down is a property of the file)",
+    "mono_compatibility_loss": "absolute (how the file folds down is a property of the file)",
+    "mono_source": "absolute (channel count is a property of the file)",
+    "dual_mono": "absolute (sample-identical channels are a property of the file)",
+    "near_dual_mono": "absolute (stereo width of the file; narrowing needs its own relative metric)",
+    "channel_imbalance": "absolute (balance is a property of the file)",
+    "anti_correlated_channels": "absolute (polarity relationship is a property of the file)",
+    "internal_dropout": "absolute (missing audio is missing regardless of the reference)",
+    "leading_silence": "absolute (a property of the deliverable)",
+    "trailing_silence": "absolute (a property of the deliverable)",
+    "mains_hum": "absolute (physical interference, reference-independent)",
+    "transient_artifacts": "absolute (physical artifacts, reference-independent)",
+    "spectral_stripe": "absolute (physical artifact, reference-independent)",
+    "audio_missing": "absolute (no audio track)",
+    "decode_error": "absolute (cannot decode)",
+    "no_video": "absolute (no video track)",
+    "sync_offset_severe": "absolute (AV sync is measured against the video track)",
+    "sync_offset_large": "absolute (AV sync is measured against the video track)",
+    "sync_low_confidence": "absolute (confidence gate, weight 0)",
 }
 
 

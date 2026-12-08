@@ -35,6 +35,8 @@ PENALTIES: Dict[str, float] = {
     "narrowband": 20,
     "telephone_band": 15,
     "bandwidth_limited": 10,
+    "bandwidth_loss": 10,
+    "bandwidth_loss_severe": 20,
     "bandwidth_slightly_limited": 3,
     "codec_bandwidth_ceiling": 0,
     "bandwidth_unverified": 0,
@@ -93,7 +95,11 @@ def av_penalty(flags: Iterable[str]) -> float:
     return round(sum(PENALTIES.get(f, 0.0) for f in set(flags) if f in AV_FLAGS), 1)
 
 
-def apply_scores(report: ClipReport, pair_flags: Optional[Iterable[str]] = None) -> None:
+def apply_scores(
+    report: ClipReport,
+    pair_flags: Optional[Iterable[str]] = None,
+    replaced_flags: Optional[Iterable[str]] = None,
+) -> None:
     """Fill the score fields.
 
     ``score_audio`` is the reference-free score of the file itself.  When
@@ -110,7 +116,8 @@ def apply_scores(report: ClipReport, pair_flags: Optional[Iterable[str]] = None)
         report.pair_flags = []
         return
     report.pair_flags = sorted(set(pair_flags))
-    combined = set(report.flags) | set(report.pair_flags)
+    replaced = set(replaced_flags or ())
+    combined = (set(report.flags) - replaced) | set(report.pair_flags)
     report.score = screening_score(combined)
     report.score_av = av_penalty(combined)
     report.score_audio_pair = audio_score(combined)
@@ -228,7 +235,9 @@ def analyze_pair(
     for name, result in compare_pair(ref_path, rec_path).items():
         report.metrics[name] = result.to_dict()
         pair_flags.extend(result.flags)
-    apply_scores(report, pair_flags=pair_flags)
+    from .flags import PAIR_REPLACED_FLAGS
+
+    apply_scores(report, pair_flags=pair_flags, replaced_flags=PAIR_REPLACED_FLAGS)
     return report
 
 

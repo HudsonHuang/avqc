@@ -20,6 +20,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from avqc.flags import FLAG_SCOPE  # noqa: E402
 from avqc.pipeline import PENALTIES, analyze_pair  # noqa: E402
 
 ENCODERS = {
@@ -60,9 +61,10 @@ def main() -> int:
         singles = summarize([r["score_audio"] for r in rows])
         pairs = summarize([r["score_audio_pair"] for r in rows])
         deltas = summarize([r["delta"] for r in rows])
-        scored = sum(1 for r in rows if any(f in PENALTIES for f in r["pair_flags"]))
+        relative = {f for f, scope in FLAG_SCOPE.items() if scope == "relative"}
+        scored = sum(1 for r in rows if any(f in relative for f in r["pair_flags"]))
         diagnostic = sum(1 for r in rows if r["pair_flags"] and not any(
-            f in PENALTIES for f in r["pair_flags"]))
+            f in relative for f in r["pair_flags"]))
         out["encoders"][enc] = {
             "rows": rows,
             "score_audio": singles,

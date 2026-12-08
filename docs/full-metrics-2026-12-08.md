@@ -36,6 +36,8 @@
 - **相干比 4–8k** 是「参考有立体声像的频段里，重建相干性 / 参考相干性」的逐首中位（时间积分跨谱估计量）；H3 0.64 vs 另外两家 ≈0.98，差距比全带 `icc` 的 −0.012 大一个量级。
 - **IPD MAE 4–8k** 只统计相干 ≥0.5 的首数（括号内为有效首数）；低相干帧的相位没有物理意义，按指标定义返回 n/a。
 - **两套分数**：`score_audio` 是单文件、无参考的分数（Demo 用）；`score_audio_pair` 由 `analyze_pair(ref, rec)` 生成，把参考 flag 与单文件 flag 合并后**只跑一次** `apply_scores`，重建横评用后者。主表右列是 pair 分数，单文件分数见上面的对照表。
+- **带宽判据已相对化（v0.3）**：pair 路径不再用绝对带宽 flag，改用 `bandwidth_pair`（rec/ref rolloff999 比，`<0.90` 记 `bandwidth_loss`、`<0.75` 记 severe），并把参考自己的带宽判定作为严重度下限——「重建不可能凭空增加带宽」。三家 VAE 的 pair 中位不变（H3 74 / SAO 85 / SA3 85）；48k 的 Encodec 反例从 96 修正到 85。详见 methodology §7.8。
+- **立体声缺陷有两种模式**：脱钩（`stereo_decorrelated` 抓）vs 收窄（side 能量比候选，暂未加 flag）。评估见 [`docs/stereo-narrowing-analysis-2026-12-08.md`](stereo-narrowing-analysis-2026-12-08.md)。
 - **`stereo_decorrelated`** 是新增的分诊 flag：`≥2 kHz` 任一频段的相干比 < 0.82（且参考相干 ≥0.30；8–14 kHz 用 0.50）即报，IPD σ比 >5.0 作辅助条件。判据是**相对量**，不用绝对相干性——绝对量分不清「本来就没立体声」和「立体声被压没了」。判别力：H3 9/10 触发，SAO 0/10、SA3 1/10 误报（验收线：H3 ≥9、另两家 ≤1）。
 - **适用范围**：这一列必须对着参考算，**只适用于重建评测**；无参考的 Demo 评测算不出相干比，自然也不会有这个 flag（见 methodology §7.7）。
 

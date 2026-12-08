@@ -4,12 +4,14 @@
 > failure modes before it is allowed to report a score.** Anything that cannot
 > say *why* it fired is a black box and does not belong here.
 
-Version: **v0.2** · 2026-12-08 · all analysis at the file's **native sample rate**
+Version: **v0.3** · 2026-12-08 · all analysis at the file's **native sample rate**
 (no implicit resampling; explicit resampling uses librosa/soxr when requested).
 
-> v0.2 (2026-12-08): adds the band-resolved stereo/phase metrics (§7.6) and the
-> reference-based `stereo_decorrelated` flag (§7.7), and the mel-distance
-> silence gate. v0.1 was 2026-12-04.
+> v0.3 (2026-12-08): reference-relative flags on the pair path (§7.8);
+> absolute bandwidth verdicts are replaced there by `bandwidth_pair`, and every
+> scored flag now declares a scope (relative / absolute).
+> v0.2 (2026-12-08): band-resolved stereo/phase metrics (§7.6),
+> `stereo_decorrelated` (§7.7), mel-distance silence gate. v0.1 was 2026-12-04.
 
 ---
 
@@ -301,6 +303,52 @@ design — do not read its absence as "passed". Known limitations: the
 calibration set is small (30 clips, 3 codecs), 32 kHz material has little
 headroom above 8 kHz, and a clip whose reference has essentially no stereo
 image cannot be evaluated at all (no evidence either way).
+
+### 7.8 Reference-relative flags (pair path)
+
+**Principle: any flag that can be computed against a reference must be judged
+relative to that reference; absolute criteria belong to the reference-free demo
+path.** Without this a decode can be judged *more leniently than its own
+reference*. That happened at 48 kHz: the reference was `bandwidth_limited`
+(-10), the decode `bandwidth_slightly_limited` (-3), so the decode scored 96
+against a reference at 90 — physically impossible, since a decoder cannot add
+bandwidth the source did not have. The flags were measuring signal shape
+(natural roll-off vs hard cliff), not bandwidth.
+
+Bandwidth is the one metric whose ceiling is bounded by the reference, so on
+the pair path it is now relative:
+
+- `bandwidth_pair` compares the 99.9% roll-off of decode vs reference, using
+  the **same estimator on both** (never cliff-vs-rolloff);
+- relative flags: `bandwidth_loss` (ratio < 0.90, 10 points) and
+  `bandwidth_loss_severe` (ratio < 0.75, 20 points);
+- **severity floor**: the emitted verdict is the most severe of the reference's
+  own absolute bandwidth flag, the decode's absolute flag, and the relative
+  loss — a reconstruction is never judged more leniently than its reference;
+- the absolute bandwidth family (`PAIR_REPLACED_FLAGS`) is removed from the
+  **pair** score and replaced by `bandwidth_pair`; the single-file score keeps
+  the absolute verdicts. `analyze_pair(ref, ref)` is an identity:
+  `score_audio_pair == score_audio` and no relative flag fires (asserted).
+
+Measured (2026-12-08, four round-trip sets, 10 clips each): H3 / SAO / SA3 pair
+medians unchanged (74 / 85 / 85); Encodec 48k pair median **96 -> 85**
+(min 80, max 90), i.e. no longer above its own reference. Identity and the
+"never more lenient" rule are covered by
+`tests/test_pair_bandwidth.py`.
+
+**Flag inventory.** Every scored flag declares its scope in
+`avqc/flags.py::FLAG_SCOPE` (checked by `tests/test_flag_reachability.py`):
+
+| scope | flags | why it is valid |
+|---|---|---|
+| relative (pair only) | `stereo_decorrelated`, `bandwidth_loss`, `bandwidth_loss_severe` | need a reference; meaningless on demo clips |
+| absolute | loudness (`silent`, `very_quiet`, `too_loud`, `true_peak_*`), artifacts (`clipping`, `internal_dropout`, `mains_hum`, `transient_artifacts`, `spectral_stripe`, `dc_offset`, leading/trailing silence), stereo/phase (`dual_mono`, `near_dual_mono`, `mono_source`, `channel_imbalance`, `anti_correlated_channels`, `polarity_inverted`, `mono_incompatible`, `mono_compatibility_loss`), capacity (`audio_missing`, `decode_error`, `no_video`, `sync_*`) | these describe physical properties of the delivered file; a reference does not change whether it clips, drops out, hums or is silent |
+| absolute, replaced on pair | bandwidth family (`bandwidth_limited`, `bandwidth_slightly_limited`, `narrowband`, `telephone_band`, `no_spectral_content`, `codec_bandwidth_ceiling`, `bandwidth_unverified`) | reference bounds the achievable bandwidth, so the absolute verdict is replaced by `bandwidth_pair` on the pair path |
+
+Known limitation: `bandwidth_loss` thresholds (0.90 / 0.75) are a first
+calibration on four sets of 10 clips; the ratio distribution there is 0.86-1.01
+with medians 0.93-0.97, so the flag only fires on a >10% band loss and should be
+re-calibrated when more codecs are added.
 
 ### Scoring split and a known AV blind spot
 

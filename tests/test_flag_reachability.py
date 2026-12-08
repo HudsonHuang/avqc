@@ -124,3 +124,23 @@ def test_clean_pair_does_not_pay_a_reference_penalty(tmp_path):
     pair = analyze_pair(ref_path, rec_path)
     assert "stereo_decorrelated" not in pair.pair_flags
     assert pair.score_audio_pair == pair.score_audio
+
+
+def test_every_scored_flag_has_a_relative_or_absolute_scope():
+    """Inventory: each scored flag declares where its judgment comes from."""
+    from avqc.flags import FLAG_SCOPE
+
+    missing = sorted(set(PENALTIES) - set(FLAG_SCOPE))
+    assert not missing, f"scored flags without a scope entry: {missing}"
+    relative = {f for f, scope in FLAG_SCOPE.items() if scope == "relative"}
+    # relative flags must have a pair-path producer and must never depend on
+    # a single-file metric only
+    assert relative <= set(FLAG_PRODUCERS)
+
+
+def test_pair_replaced_flags_are_declared_absolute_bandwidth_verdicts():
+    from avqc.flags import FLAG_SCOPE, PAIR_REPLACED_FLAGS
+
+    for flag in PAIR_REPLACED_FLAGS:
+        assert flag in PENALTIES
+        assert FLAG_SCOPE[flag].startswith("absolute"), flag

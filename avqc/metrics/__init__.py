@@ -8,7 +8,7 @@ touching one file, not the pipeline.
 from __future__ import annotations
 
 from .artifacts import measure_artifacts
-from .bandwidth import measure_bandwidth
+from .bandwidth import measure_bandwidth, measure_bandwidth_pair
 from .latent import (
     LATENT_STATS_SCHEMA,
     latent_geometry,
@@ -63,6 +63,7 @@ __all__ = [
     "measure_mel_distance",
     "measure_loudness",
     "measure_bandwidth",
+    "measure_bandwidth_pair",
     "measure_stereo",
     "ild_per_band",
     "ipd_per_band",
