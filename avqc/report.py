@@ -66,6 +66,8 @@ def _file_row(rep: dict) -> str:
         <div class="sub">{info.get('width', 0)}×{info.get('height', 0)} · {_fmt(info.get('duration_s'), 1)}s</div>
       </td>
       <td><span class="score {score_class}">{_fmt(score, 1)}</span></td>
+      <td>{_fmt(rep.get('score_audio'), 1)}</td>
+      <td>{_fmt(rep.get('score_av'), 1)}</td>
       <td>{_fmt(_metric_value(rep, 'loudness', 'details'), 0)}</td>
       <td>{_fmt(_metric_value(rep, 'bandwidth'), 0)}</td>
       <td>{_fmt(_metric_value(rep, 'stereo', 'details'), 0)}</td>
@@ -141,7 +143,7 @@ footer {{ color: #9ca3af; font-size: 12px; margin-top: 28px; }}
 </div>
 <div class="chips">{flag_chips}</div>
 <table>
-<thead><tr><th>File</th><th>Score</th><th>LUFS</th><th>Bandwidth</th><th>Stereo dB</th><th>Sync ms</th><th>Flags</th></tr></thead>
+<thead><tr><th>File</th><th>Score</th><th>Audio</th><th>AV penalty</th><th>LUFS</th><th>Bandwidth</th><th>Stereo dB</th><th>Sync ms</th><th>Flags</th></tr></thead>
 <tbody>{rows}</tbody>
 </table>
 <h2 style="font-size:16px;margin:28px 0 4px">Per-file details</h2>
@@ -163,7 +165,7 @@ def write_csv(report: Dict[str, object], path: str) -> str:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     files = report.get("files", [])
     fields = [
-        "path", "score", "duration_s", "has_video", "has_audio",
+        "path", "score", "score_audio", "score_av", "duration_s", "has_video", "has_audio",
         "lufs", "true_peak_dbtp", "bandwidth_hz", "ild_db", "icc",
         "mono_sum_loss_db", "clip_ratio", "sync_offset_ms", "sync_confidence", "flags",
     ]
@@ -181,6 +183,8 @@ def write_csv(report: Dict[str, object], path: str) -> str:
             writer.writerow({
                 "path": rep.get("path"),
                 "score": rep.get("score"),
+                "score_audio": rep.get("score_audio"),
+                "score_av": rep.get("score_av"),
                 "duration_s": info.get("duration_s"),
                 "has_video": info.get("has_video"),
                 "has_audio": info.get("has_audio"),

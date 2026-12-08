@@ -203,6 +203,21 @@ is not comparable across sample rates (it is computed at the native rate).
 
 These are **not** perceptual metrics and never enter the leaderboard score.
 
+### Scoring split and a known AV blind spot
+
+The screening score is reported as three numbers: `score` (total),
+`score_audio` (100 − audio penalties) and `score_av` (AV **penalty points**,
+0 = no AV defect).  Only `sync_offset_severe` (15), `sync_offset_large` (8),
+`sync_low_confidence` (0) and `no_video` (0) belong to the AV side.
+
+**Current limitation:** `sync_low_confidence` weighs 0, and AI-generated
+music/ambience clips almost always land below the sync confidence gate.  As a
+result `score_av` is 0 for essentially every generative-model clip — the AV
+dimension has no discriminative power on this data.  Fixing this needs a
+better sync estimator (DeSync/Synchformer, or event-level matching), **not a
+reweighting**: raising the penalty would just punish clips whose sync cannot
+be measured at all.
+
 ## 8. What is intentionally missing in v0.1
 
 - No perceptual MOS model (DNSMOS/UTMOS are speech-domain; AudioBox/MuQ-Eval

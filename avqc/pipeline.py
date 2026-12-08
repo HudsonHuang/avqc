@@ -67,9 +67,36 @@ PENALTIES: Dict[str, float] = {
 }
 
 
+# Flags that belong to the audio-visual dimension.  Everything else in
+# PENALTIES is audio.  ``sync_low_confidence`` and ``no_video`` weigh 0 today.
+AV_FLAGS = frozenset({
+    "sync_offset_severe",
+    "sync_offset_large",
+    "sync_low_confidence",
+    "no_video",
+})
+
+
 def screening_score(flags: Iterable[str]) -> float:
     penalty = sum(PENALTIES.get(f, 0.0) for f in set(flags))
     return round(max(0.0, 100.0 - penalty), 1)
+
+
+def audio_score(flags: Iterable[str]) -> float:
+    """100 minus the audio-only penalties (AV flags excluded)."""
+    penalty = sum(PENALTIES.get(f, 0.0) for f in set(flags) if f not in AV_FLAGS)
+    return round(max(0.0, 100.0 - penalty), 1)
+
+
+def av_penalty(flags: Iterable[str]) -> float:
+    """AV penalty *points* (positive number, 0 = no AV defect)."""
+    return round(sum(PENALTIES.get(f, 0.0) for f in set(flags) if f in AV_FLAGS), 1)
+
+
+def apply_scores(report: ClipReport) -> None:
+    report.score = screening_score(report.flags)
+    report.score_audio = audio_score(report.flags)
+    report.score_av = av_penalty(report.flags)
 
 
 def collect_paths(inputs: Iterable[str]) -> List[str]:
@@ -103,13 +130,13 @@ def analyze_file(
     except Exception as exc:  # noqa: BLE001 - a bad file must not kill the scan
         report.info = {"error": f"probe failed: {exc}"}
         report.flags.append("decode_error")
-        report.score = screening_score(report.flags)
+        apply_scores(report)
         return report
 
     report.info = info.to_dict()
     if not info.has_audio:
         report.flags.append("audio_missing")
-        report.score = screening_score(report.flags)
+        apply_scores(report)
         return report
 
     try:
@@ -122,7 +149,7 @@ def analyze_file(
     except Exception as exc:  # noqa: BLE001
         report.info["audio_error"] = str(exc)
         report.flags.append("decode_error")
-        report.score = screening_score(report.flags)
+        apply_scores(report)
         return report
 
     ctx = {
@@ -159,7 +186,7 @@ def analyze_file(
     else:
         report.flags.append("no_video")
 
-    report.score = screening_score(report.flags)
+    apply_scores(report)
     return report
 
 

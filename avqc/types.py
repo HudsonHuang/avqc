@@ -47,6 +47,8 @@ class ClipReport:
     metrics: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     flags: List[str] = field(default_factory=list)
     score: Optional[float] = None
+    score_audio: Optional[float] = None   # 100 - audio penalties
+    score_av: Optional[float] = None      # AV penalty points (0 = no AV penalty)
 
     def add(self, result: MetricResult) -> None:
         self.metrics[result.name] = result.to_dict()
