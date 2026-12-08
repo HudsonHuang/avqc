@@ -111,7 +111,7 @@ This is the project's quality bar: measure, then audit the measurement.
 
 ## Status
 
-- v0.1 metric library: implemented, 186 unit tests passing.
+- v0.1 metric library: implemented, 191 unit tests passing.
 - VAE round-trip (H3 AudioVAE vs SAO 1.0, common 32 kHz analysis rate):
   [`docs/roundtrip-h3-vs-sao-2026-12-08.md`](docs/roundtrip-h3-vs-sao-2026-12-08.md).
 - Latent geometry hand-off, cross-VAE (H3 / SAO 1.0 / SA3 SAME): L2 norms,
@@ -130,6 +130,9 @@ This is the project's quality bar: measure, then audit the measurement.
   (H3 9/10, SAO 0/10, SA3 1/10), scored through a separate pair path
   (`analyze_pair` → `score_audio_pair`):
   [`docs/stereo-itd-ild-2026-12-08.md`](docs/stereo-itd-ild-2026-12-08.md).
+- VAE candidate survey, zero-download (repo/config/safetensors-header only):
+  [`docs/vae-candidates-2026-12-08.md`](docs/vae-candidates-2026-12-08.md),
+  with the Range header probe in `scripts/probe_safetensors.py`.
 - Demo-product evaluation (9 public clips, product-level n/max/min/median):
   [`docs/demo-eval-2026-12-08.md`](docs/demo-eval-2026-12-08.md).
 - Real-clip audit: done for four MAGI-2 samples.
