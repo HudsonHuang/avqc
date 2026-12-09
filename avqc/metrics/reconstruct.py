@@ -19,7 +19,7 @@ import numpy as np
 from ..io import decode_audio, probe
 from ..types import MetricResult
 from .bandwidth import measure_bandwidth_pair
-from .stereo import measure_stereo_decorrelation
+from .stereo import align_pair, measure_stereo_decorrelation
 
 MEL_FLOOR_DB = -100.0
 
@@ -134,6 +134,124 @@ def _frame_rms(x: np.ndarray, n_fft: int = 1024, hop: int = 256) -> np.ndarray:
 
 SILENCE_GATE_DB = -60.0
 
+#: Phase-preservation gate (methodology v0.6).  The thresholds are not tuned
+#: to a perceptual scale; they only separate "waveform tracks the reference"
+#: from "waveform is unrelated but content survives".  Measured on MUSDB:
+#: sample correlation 0.78-1.00 for codecs that keep phase, 0.04 for the
+#: 480 bps tokenizer; envelope/spectrum correlation 0.77-1.00 vs 0.04.
+PHASE_SAMPLE_CORR_MAX = 0.20
+PHASE_CONTENT_CORR_MIN = 0.30
+
+
+def _pearson(a: np.ndarray, b: np.ndarray) -> float:
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    a = a - a.mean()
+    b = b - b.mean()
+    denom = float(np.sqrt(np.sum(a * a) * np.sum(b * b)))
+    return float(np.sum(a * b) / denom) if denom > 0 else 0.0
+
+
+def measure_phase_fidelity(ref: np.ndarray, rec: np.ndarray, sr: int,
+                           max_lag_ms: float = 150.0) -> MetricResult:
+    """Waveform / envelope / magnitude-spectrum correlation and the phase verdict.
+
+    Waveform SNR, inter-channel coherence and IPD all assume the decoder keeps
+    sample-level phase.  A coarse tokenizer can keep the *content* (envelope,
+    magnitude spectrum) while the waveform is unrelated to the reference; those
+    metrics then produce plausible-looking numbers that mean nothing.  This
+    metric measures the three correlations that tell the two cases apart, and
+    returns a machine-readable verdict so callers cannot silently report
+    waveform metrics on a phase-unreliable product.
+
+    Inputs are ``[channels, samples]``.  ``rec`` is aligned to ``ref`` by the
+    cross-correlation lag of the mono sums before any correlation is taken, so
+    codec latency is not read as phase damage.
+
+    Correlations, per channel then averaged:
+
+    * **sample** — zero-lag Pearson on the waveform (phase fidelity);
+    * **envelope** — Pearson of frame RMS (1024/256 framing), frames where the
+      reference is more than ``SILENCE_GATE_DB`` below its peak;
+    * **spectrum** — Pearson of the flattened 64-band log-mel frame stack,
+      same non-silent frames.
+
+    Verdict (``details["status"]``):
+
+    * ``preserved`` — sample correlation > ``PHASE_SAMPLE_CORR_MAX``;
+    * ``phase_unreliable`` — sample near zero **and** content clearly positive
+      (``max(envelope, spectrum) >= PHASE_CONTENT_CORR_MIN``): waveform
+      metrics are N/A, mel/bandwidth stay reportable;
+    * ``content_lost`` — neither waveform nor content survives: the decode is
+      broken, not merely phase-blind.
+
+    The gate is empirical and deliberately coarse: on measured products the
+    separation is huge (sample 0.04 vs 0.78-1.00), so no fine tuning is needed
+    and none is claimed.
+    """
+    ref = np.asarray(ref, dtype=np.float64)
+    rec = np.asarray(rec, dtype=np.float64)
+    if ref.ndim == 1:
+        ref = ref[None, :]
+    if rec.ndim == 1:
+        rec = rec[None, :]
+    if ref.shape[0] != rec.shape[0]:
+        raise ValueError(f"channel mismatch: ref {ref.shape[0]} vs rec {rec.shape[0]}")
+    ref_al, rec_al, lag = align_pair(ref, rec, sr, max_lag_ms=max_lag_ms)
+
+    per_ch = []
+    for c in range(ref_al.shape[0]):
+        r, e = ref_al[c], rec_al[c]
+        sample = _pearson(r, e)
+        rms_r, rms_e = _frame_rms(r), _frame_rms(e)
+        n = min(rms_r.shape[0], rms_e.shape[0])
+        rms_r, rms_e = rms_r[:n], rms_e[:n]
+        peak = float(rms_r.max()) if rms_r.size else 0.0
+        if peak > 0:
+            mask = rms_r >= peak * 10.0 ** (SILENCE_GATE_DB / 20.0)
+        else:
+            mask = np.ones(n, dtype=bool)
+        if mask.sum() < max(1, int(0.1 * n)):
+            mask = np.ones(n, dtype=bool)
+        envelope = _pearson(rms_r[mask], rms_e[mask])
+        m_r, m_e = log_mel(r, sr), log_mel(e, sr)
+        n2 = min(m_r.shape[0], m_e.shape[0])
+        m_r, m_e = m_r[:n2], m_e[:n2]
+        mask2 = mask[:n2]
+        spectrum = _pearson(m_r[mask2].ravel(), m_e[mask2].ravel())
+        per_ch.append({"sample": sample, "envelope": envelope, "spectrum": spectrum})
+
+    mean_of = lambda key: float(np.mean([p[key] for p in per_ch]))  # noqa: E731
+    sample_c = mean_of("sample")
+    envelope_c = mean_of("envelope")
+    spectrum_c = mean_of("spectrum")
+    content_c = max(envelope_c, spectrum_c)
+    if sample_c > PHASE_SAMPLE_CORR_MAX:
+        status = "preserved"
+    elif content_c >= PHASE_CONTENT_CORR_MIN:
+        status = "phase_unreliable"
+    else:
+        status = "content_lost"
+
+    res = MetricResult("phase_fidelity", value=sample_c, unit="r")
+    res.details = {
+        "status": status,
+        "sample_corr": round(sample_c, 4),
+        "envelope_corr": round(envelope_c, 4),
+        "spectrum_corr": round(spectrum_c, 4),
+        "per_channel": [{k: round(v, 4) for k, v in p.items()} for p in per_ch],
+        "lag_samples": lag["lag_samples"],
+        "thresholds": {"sample_max": PHASE_SAMPLE_CORR_MAX,
+                       "content_min": PHASE_CONTENT_CORR_MIN},
+        "framing": {"n_fft": 1024, "hop": 256, "n_mels": 64,
+                    "silence_gate_db": SILENCE_GATE_DB},
+        "interpretation": ("waveform metrics (SNR / side SNR / coherence / IPD) "
+                           "are N/A when status is phase_unreliable or content_lost"),
+    }
+    if status != "preserved":
+        res.flag(status)
+    return res
+
 
 def measure_mel_distance(ref: np.ndarray, rec: np.ndarray, sr: int) -> MetricResult:
     """Mean absolute log-mel difference (dB) over non-silent reference frames.
@@ -185,6 +303,7 @@ def compare_pair(ref_path: str, rec_path: str) -> Dict[str, MetricResult]:
         "structure": structure,
         "snr": measure_snr(ref, rec, sr),
         "correlation": measure_correlation(ref, rec),
+        "phase_fidelity": measure_phase_fidelity(ref, rec, sr),
         "mel_distance": measure_mel_distance(ref, rec, sr),
         "bandwidth_pair": measure_bandwidth_pair(ref, rec, sr),
         "stereo_decorrelation": measure_stereo_decorrelation(ref, rec, sr),

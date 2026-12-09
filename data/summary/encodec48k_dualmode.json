@@ -1,0 +1,1069 @@
+{
+ "generated_by": "scripts/analyze_encodec48k_dualmode.py",
+ "recon_dir": "data/recon_encodec48k_dualmode",
+ "reference_conventions": {
+  "vs_downmix": "codec loss only: ref = (L+R)/2 duplicated",
+  "vs_stereo": "delivery loss: ref = original stereo (comparable to EnCodec 32k delivery)"
+ },
+ "mono_format_ceiling": {
+  "note": "SNR/mel of the unprocessed duplicated mono downmix against the original stereo: the best any mono-format delivery can do; a codec only adds its own error on top",
+  "tracks": [
+   {
+    "track": "ANiMAL - Rockshow",
+    "snr_db": 14.550048681956799,
+    "mel_db": 1.3810887552741673
+   },
+   {
+    "track": "Alexander Ross - Goodbye Bolero",
+    "snr_db": 9.829458955816712,
+    "mel_db": 1.5039159135778246
+   },
+   {
+    "track": "Alexander Ross - Velvet Curtain",
+    "snr_db": 8.225501461463647,
+    "mel_db": 1.920522215276156
+   },
+   {
+    "track": "Atlantis Bound - It Was My Fault For Waiting",
+    "snr_db": 7.354843227872443,
+    "mel_db": 2.6879194906030572
+   },
+   {
+    "track": "Auctioneer - Our Future Faces",
+    "snr_db": 22.422612938003137,
+    "mel_db": 0.5632078750533904
+   },
+   {
+    "track": "Celestial Shore - Die For Us",
+    "snr_db": 6.630144435957734,
+    "mel_db": 2.230682687016972
+   },
+   {
+    "track": "Faces On Film - Waiting For Ga",
+    "snr_db": 19.049277700241927,
+    "mel_db": 0.8851946064482903
+   },
+   {
+    "track": "Helado Negro - Mitad Del Mundo",
+    "snr_db": 7.354755283796125,
+    "mel_db": 2.705614272082461
+   },
+   {
+    "track": "Hop Along - Sister Cities",
+    "snr_db": 6.284180649033125,
+    "mel_db": 3.0729112159651892
+   },
+   {
+    "track": "Invisible Familiars - Disturbing Wildlife",
+    "snr_db": 26.775347565864948,
+    "mel_db": 0.5567760100208606
+   }
+  ],
+  "snr_db": {
+   "n": 10,
+   "median": 9.027,
+   "min": 6.284,
+   "max": 26.775
+  },
+  "mel_db": {
+   "n": 10,
+   "median": 1.712,
+   "min": 0.557,
+   "max": 3.073
+  }
+ },
+ "encodec32k_delivery": {
+  "tracks": [
+   {
+    "track": "ANiMAL - Rockshow",
+    "snr_vs_stereo_db": 4.352535324540261,
+    "mel_vs_stereo_db": 3.8320368121584085
+   },
+   {
+    "track": "Alexander Ross - Goodbye Bolero",
+    "snr_vs_stereo_db": 3.884843140565622,
+    "mel_vs_stereo_db": 4.248114892576005
+   },
+   {
+    "track": "Alexander Ross - Velvet Curtain",
+    "snr_vs_stereo_db": 2.4091675466862243,
+    "mel_vs_stereo_db": 5.798867563518713
+   },
+   {
+    "track": "Atlantis Bound - It Was My Fault For Waiting",
+    "snr_vs_stereo_db": 3.9866226321675042,
+    "mel_vs_stereo_db": 5.105381884914401
+   },
+   {
+    "track": "Auctioneer - Our Future Faces",
+    "snr_vs_stereo_db": 3.780016880476812,
+    "mel_vs_stereo_db": 3.3313866160033183
+   },
+   {
+    "track": "Celestial Shore - Die For Us",
+    "snr_vs_stereo_db": 3.8745264712025493,
+    "mel_vs_stereo_db": 4.535831702461822
+   },
+   {
+    "track": "Faces On Film - Waiting For Ga",
+    "snr_vs_stereo_db": 4.4333464496651604,
+    "mel_vs_stereo_db": 4.808252180492218
+   },
+   {
+    "track": "Helado Negro - Mitad Del Mundo",
+    "snr_vs_stereo_db": 4.983640148030244,
+    "mel_vs_stereo_db": 7.806746925054542
+   },
+   {
+    "track": "Hop Along - Sister Cities",
+    "snr_vs_stereo_db": 3.5615336162831746,
+    "mel_vs_stereo_db": 4.092773144823401
+   },
+   {
+    "track": "Invisible Familiars - Disturbing Wildlife",
+    "snr_vs_stereo_db": 8.702713725315345,
+    "mel_vs_stereo_db": 4.106278569732266
+   }
+  ],
+  "snr_vs_stereo_db": {
+   "n": 10,
+   "median": 3.936,
+   "min": 2.409,
+   "max": 8.703
+  },
+  "mel_vs_stereo_db": {
+   "n": 10,
+   "median": 4.392,
+   "min": 3.331,
+   "max": 7.807
+  }
+ },
+ "cells": {
+  "stereo_24k": [
+   {
+    "track": "ANiMAL - Rockshow",
+    "snr_vs_own_ref_db": 10.656350081599333,
+    "mel_vs_own_ref_db": 3.0853244184488133,
+    "snr_vs_downmix_db": 9.911389880352251,
+    "mel_vs_downmix_db": 3.0992641703025416,
+    "snr_vs_stereo_db": 10.656350081599333,
+    "mel_vs_stereo_db": 3.0853244184488133,
+    "mid_snr_vs_stereo_db": 11.1503,
+    "side_snr_vs_stereo_db": 4.7596,
+    "side_energy_ratio_db": -1.555,
+    "side_status": "ok",
+    "rec_width_db": -15.88,
+    "rec_icc": 0.9525,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Alexander Ross - Goodbye Bolero",
+    "snr_vs_own_ref_db": 10.966225713093525,
+    "mel_vs_own_ref_db": 3.009202406672647,
+    "snr_vs_downmix_db": 7.621187082724942,
+    "mel_vs_downmix_db": 3.1537981445306023,
+    "snr_vs_stereo_db": 10.966225713093525,
+    "mel_vs_stereo_db": 3.009202406672647,
+    "mid_snr_vs_stereo_db": 11.4271,
+    "side_snr_vs_stereo_db": 8.2611,
+    "side_energy_ratio_db": -0.6024,
+    "side_status": "ok",
+    "rec_width_db": -9.87,
+    "rec_icc": 0.8138,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Alexander Ross - Velvet Curtain",
+    "snr_vs_own_ref_db": 11.312614726493223,
+    "mel_vs_own_ref_db": 2.923789477963042,
+    "snr_vs_downmix_db": 6.386082512503405,
+    "mel_vs_downmix_db": 3.3286627869463894,
+    "snr_vs_stereo_db": 11.312614726493223,
+    "mel_vs_stereo_db": 2.923789477963042,
+    "mid_snr_vs_stereo_db": 11.6245,
+    "side_snr_vs_stereo_db": 10.3373,
+    "side_energy_ratio_db": -0.2974,
+    "side_status": "ok",
+    "rec_width_db": -7.86,
+    "rec_icc": 0.7359,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Atlantis Bound - It Was My Fault For Waiting",
+    "snr_vs_own_ref_db": 11.224787217905154,
+    "mel_vs_own_ref_db": 2.8831346840150216,
+    "snr_vs_downmix_db": 5.991981569964977,
+    "mel_vs_downmix_db": 3.36518690994164,
+    "snr_vs_stereo_db": 11.224787217905154,
+    "mel_vs_stereo_db": 2.8831346840150216,
+    "mid_snr_vs_stereo_db": 12.5235,
+    "side_snr_vs_stereo_db": 7.9246,
+    "side_energy_ratio_db": -0.5918,
+    "side_status": "ok",
+    "rec_width_db": -7.05,
+    "rec_icc": 0.673,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Auctioneer - Our Future Faces",
+    "snr_vs_own_ref_db": 10.504747077981065,
+    "mel_vs_own_ref_db": 2.8210873203271265,
+    "snr_vs_downmix_db": 10.546573285262031,
+    "mel_vs_downmix_db": 2.7645026100141763,
+    "snr_vs_stereo_db": 10.504747077981065,
+    "mel_vs_stereo_db": 2.8210873203271265,
+    "mid_snr_vs_stereo_db": 10.6823,
+    "side_snr_vs_stereo_db": 1.5166,
+    "side_energy_ratio_db": -3.2655,
+    "side_status": "ok",
+    "rec_width_db": -25.58,
+    "rec_icc": 0.9949,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Celestial Shore - Die For Us",
+    "snr_vs_own_ref_db": 11.18568346358236,
+    "mel_vs_own_ref_db": 3.150803674254484,
+    "snr_vs_downmix_db": 5.370079013039825,
+    "mel_vs_downmix_db": 3.6681801730074968,
+    "snr_vs_stereo_db": 11.18568346358236,
+    "mel_vs_stereo_db": 3.150803674254484,
+    "mid_snr_vs_stereo_db": 12.5274,
+    "side_snr_vs_stereo_db": 8.2691,
+    "side_energy_ratio_db": -0.7312,
+    "side_status": "ok",
+    "rec_width_db": -6.26,
+    "rec_icc": 0.6179,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Faces On Film - Waiting For Ga",
+    "snr_vs_own_ref_db": 11.910950801545718,
+    "mel_vs_own_ref_db": 3.0614229724600497,
+    "snr_vs_downmix_db": 11.859883048000775,
+    "mel_vs_downmix_db": 3.1720092479964643,
+    "snr_vs_stereo_db": 11.910950801545718,
+    "mel_vs_stereo_db": 3.0614229724600497,
+    "mid_snr_vs_stereo_db": 12.2646,
+    "side_snr_vs_stereo_db": 3.5322,
+    "side_energy_ratio_db": -3.3458,
+    "side_status": "ok",
+    "rec_width_db": -22.31,
+    "rec_icc": 0.9896,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Helado Negro - Mitad Del Mundo",
+    "snr_vs_own_ref_db": 13.99378047012392,
+    "mel_vs_own_ref_db": 3.5815308380048525,
+    "snr_vs_downmix_db": 6.668339175042821,
+    "mel_vs_downmix_db": 4.090297286852912,
+    "snr_vs_stereo_db": 13.99378047012392,
+    "mel_vs_stereo_db": 3.5815308380048525,
+    "mid_snr_vs_stereo_db": 16.5881,
+    "side_snr_vs_stereo_db": 9.2245,
+    "side_energy_ratio_db": -0.6245,
+    "side_status": "ok",
+    "rec_width_db": -7.12,
+    "rec_icc": 0.6793,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Hop Along - Sister Cities",
+    "snr_vs_own_ref_db": 9.299001422258222,
+    "mel_vs_own_ref_db": 3.0990108280618136,
+    "snr_vs_downmix_db": 5.068087996793833,
+    "mel_vs_downmix_db": 3.7545504055574423,
+    "snr_vs_stereo_db": 9.299001422258222,
+    "mel_vs_stereo_db": 3.0990108280618136,
+    "mid_snr_vs_stereo_db": 11.1348,
+    "side_snr_vs_stereo_db": 6.0657,
+    "side_energy_ratio_db": -1.1523,
+    "side_status": "ok",
+    "rec_width_db": -6.36,
+    "rec_icc": 0.6291,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Invisible Familiars - Disturbing Wildlife",
+    "snr_vs_own_ref_db": 17.490217814382685,
+    "mel_vs_own_ref_db": 2.9592031188926153,
+    "snr_vs_downmix_db": 17.339614323122802,
+    "mel_vs_downmix_db": 2.943838625437333,
+    "snr_vs_stereo_db": 17.490217814382685,
+    "mel_vs_stereo_db": 2.9592031188926153,
+    "mid_snr_vs_stereo_db": 17.7008,
+    "side_snr_vs_stereo_db": 3.9201,
+    "side_energy_ratio_db": -1.5449,
+    "side_status": "ok",
+    "rec_width_db": -28.3,
+    "rec_icc": 0.998,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   }
+  ],
+  "dualmode_24k": [
+   {
+    "track": "ANiMAL - Rockshow",
+    "snr_vs_own_ref_db": 11.512101053706555,
+    "mel_vs_own_ref_db": 2.845097953057303,
+    "snr_vs_downmix_db": 11.512101053706555,
+    "mel_vs_downmix_db": 2.845097953057303,
+    "snr_vs_stereo_db": 9.860065493221317,
+    "mel_vs_stereo_db": 3.374711544943021,
+    "mid_snr_vs_stereo_db": 11.5625,
+    "side_snr_vs_stereo_db": -0.0822,
+    "side_energy_ratio_db": -16.4815,
+    "side_status": "ok",
+    "rec_width_db": -30.77,
+    "rec_icc": 0.9988,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Alexander Ross - Goodbye Bolero",
+    "snr_vs_own_ref_db": 12.024714200223872,
+    "mel_vs_own_ref_db": 2.7721571038974835,
+    "snr_vs_downmix_db": 12.024714200223872,
+    "mel_vs_downmix_db": 2.7721571038974835,
+    "snr_vs_stereo_db": 7.946672065509442,
+    "mel_vs_stereo_db": 3.3815537549353083,
+    "mid_snr_vs_stereo_db": 12.0833,
+    "side_snr_vs_stereo_db": -0.0392,
+    "side_energy_ratio_db": -21.3991,
+    "side_status": "ok",
+    "rec_width_db": -30.63,
+    "rec_icc": 0.9987,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Alexander Ross - Velvet Curtain",
+    "snr_vs_own_ref_db": 12.117015634623073,
+    "mel_vs_own_ref_db": 2.589095335436885,
+    "snr_vs_downmix_db": 12.117015634623073,
+    "mel_vs_downmix_db": 2.589095335436885,
+    "snr_vs_stereo_db": 6.89953221777165,
+    "mel_vs_stereo_db": 3.49994940451659,
+    "mid_snr_vs_stereo_db": 12.1942,
+    "side_snr_vs_stereo_db": -0.0343,
+    "side_energy_ratio_db": -22.0255,
+    "side_status": "ok",
+    "rec_width_db": -29.54,
+    "rec_icc": 0.9981,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Atlantis Bound - It Was My Fault For Waiting",
+    "snr_vs_own_ref_db": 14.302547256261725,
+    "mel_vs_own_ref_db": 2.401309256369127,
+    "snr_vs_downmix_db": 14.302547256261725,
+    "mel_vs_downmix_db": 2.401309256369127,
+    "snr_vs_stereo_db": 6.688071774116417,
+    "mel_vs_stereo_db": 3.995435128949869,
+    "mid_snr_vs_stereo_db": 14.3809,
+    "side_snr_vs_stereo_db": -0.0149,
+    "side_energy_ratio_db": -25.2881,
+    "side_status": "ok",
+    "rec_width_db": -31.71,
+    "rec_icc": 0.9988,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Auctioneer - Our Future Faces",
+    "snr_vs_own_ref_db": 10.705633301735716,
+    "mel_vs_own_ref_db": 2.697859781904402,
+    "snr_vs_downmix_db": 10.705633301735716,
+    "mel_vs_downmix_db": 2.697859781904402,
+    "snr_vs_stereo_db": 10.448099221668787,
+    "mel_vs_stereo_db": 2.846439589740399,
+    "mid_snr_vs_stereo_db": 10.7509,
+    "side_snr_vs_stereo_db": -0.5776,
+    "side_energy_ratio_db": -8.1471,
+    "side_status": "ok",
+    "rec_width_db": -30.45,
+    "rec_icc": 0.9986,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Celestial Shore - Die For Us",
+    "snr_vs_own_ref_db": 14.176486856972293,
+    "mel_vs_own_ref_db": 2.722055770276697,
+    "snr_vs_downmix_db": 14.176486856972293,
+    "mel_vs_downmix_db": 2.722055770276697,
+    "snr_vs_stereo_db": 6.070554984778493,
+    "mel_vs_stereo_db": 3.9928838284517667,
+    "mid_snr_vs_stereo_db": 14.2514,
+    "side_snr_vs_stereo_db": -0.0093,
+    "side_energy_ratio_db": -26.2787,
+    "side_status": "ok",
+    "rec_width_db": -31.77,
+    "rec_icc": 0.999,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Faces On Film - Waiting For Ga",
+    "snr_vs_own_ref_db": 12.342656607454456,
+    "mel_vs_own_ref_db": 2.9710062199830496,
+    "snr_vs_downmix_db": 12.342656607454456,
+    "mel_vs_downmix_db": 2.9710062199830496,
+    "snr_vs_stereo_db": 11.501028325443631,
+    "mel_vs_stereo_db": 3.1891455409988225,
+    "mid_snr_vs_stereo_db": 12.391,
+    "side_snr_vs_stereo_db": -0.3808,
+    "side_energy_ratio_db": -12.8816,
+    "side_status": "ok",
+    "rec_width_db": -31.82,
+    "rec_icc": 0.999,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Helado Negro - Mitad Del Mundo",
+    "snr_vs_own_ref_db": 19.060367358969344,
+    "mel_vs_own_ref_db": 3.075932953503131,
+    "snr_vs_downmix_db": 19.060367358969344,
+    "mel_vs_downmix_db": 3.075932953503131,
+    "snr_vs_stereo_db": 7.1274110223888965,
+    "mel_vs_stereo_db": 4.341163276698094,
+    "mid_snr_vs_stereo_db": 19.1738,
+    "side_snr_vs_stereo_db": 0.0015,
+    "side_energy_ratio_db": -28.4281,
+    "side_status": "ok",
+    "rec_width_db": -34.92,
+    "rec_icc": 0.9996,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Hop Along - Sister Cities",
+    "snr_vs_own_ref_db": 13.563545263873916,
+    "mel_vs_own_ref_db": 2.4594159210818374,
+    "snr_vs_downmix_db": 13.563545263873916,
+    "mel_vs_downmix_db": 2.4594159210818374,
+    "snr_vs_stereo_db": 5.699877546878377,
+    "mel_vs_stereo_db": 4.296790354511256,
+    "mid_snr_vs_stereo_db": 13.6254,
+    "side_snr_vs_stereo_db": -0.0086,
+    "side_energy_ratio_db": -26.9056,
+    "side_status": "ok",
+    "rec_width_db": -32.0,
+    "rec_icc": 0.999,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Invisible Familiars - Disturbing Wildlife",
+    "snr_vs_own_ref_db": 17.678338560466784,
+    "mel_vs_own_ref_db": 2.850234449246326,
+    "snr_vs_downmix_db": 17.678338560466784,
+    "mel_vs_downmix_db": 2.850234449246326,
+    "snr_vs_stereo_db": 17.147847156719727,
+    "mel_vs_stereo_db": 2.959915827625669,
+    "mid_snr_vs_stereo_db": 17.7698,
+    "side_snr_vs_stereo_db": -0.8925,
+    "side_energy_ratio_db": -7.7141,
+    "side_status": "ok",
+    "rec_width_db": -34.47,
+    "rec_icc": 0.9995,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   }
+  ],
+  "stereo_3k": [
+   {
+    "track": "ANiMAL - Rockshow",
+    "snr_vs_own_ref_db": 5.326812056307768,
+    "mel_vs_own_ref_db": 4.526975446310345,
+    "snr_vs_downmix_db": 5.6498542630013695,
+    "mel_vs_downmix_db": 4.399611510506238,
+    "snr_vs_stereo_db": 5.326812056307768,
+    "mel_vs_stereo_db": 4.526975446310345,
+    "mid_snr_vs_stereo_db": 5.7186,
+    "side_snr_vs_stereo_db": 0.1306,
+    "side_energy_ratio_db": -9.2765,
+    "side_status": "ok",
+    "rec_width_db": -23.35,
+    "rec_icc": 0.9917,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Alexander Ross - Goodbye Bolero",
+    "snr_vs_own_ref_db": 5.260938475866871,
+    "mel_vs_own_ref_db": 4.370679846839369,
+    "snr_vs_downmix_db": 5.0117795837221095,
+    "mel_vs_downmix_db": 4.330490972290541,
+    "snr_vs_stereo_db": 5.260938475866871,
+    "mel_vs_stereo_db": 4.370679846839369,
+    "mid_snr_vs_stereo_db": 5.7696,
+    "side_snr_vs_stereo_db": 2.3648,
+    "side_energy_ratio_db": -3.6085,
+    "side_status": "ok",
+    "rec_width_db": -12.68,
+    "rec_icc": 0.8979,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Alexander Ross - Velvet Curtain",
+    "snr_vs_own_ref_db": 4.5863593859385405,
+    "mel_vs_own_ref_db": 4.449657506412349,
+    "snr_vs_downmix_db": 4.058497214661832,
+    "mel_vs_downmix_db": 4.408192909731362,
+    "snr_vs_stereo_db": 4.5863593859385405,
+    "mel_vs_stereo_db": 4.449657506412349,
+    "mid_snr_vs_stereo_db": 5.0524,
+    "side_snr_vs_stereo_db": 2.9805,
+    "side_energy_ratio_db": -3.3194,
+    "side_status": "ok",
+    "rec_width_db": -10.68,
+    "rec_icc": 0.8478,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Atlantis Bound - It Was My Fault For Waiting",
+    "snr_vs_own_ref_db": 5.1227825263417515,
+    "mel_vs_own_ref_db": 3.9300979708006603,
+    "snr_vs_downmix_db": 4.821275946168953,
+    "mel_vs_downmix_db": 3.9737722430063354,
+    "snr_vs_stereo_db": 5.1227825263417515,
+    "mel_vs_stereo_db": 3.9300979708006603,
+    "mid_snr_vs_stereo_db": 6.4159,
+    "side_snr_vs_stereo_db": 1.8385,
+    "side_energy_ratio_db": -3.4538,
+    "side_status": "ok",
+    "rec_width_db": -9.82,
+    "rec_icc": 0.8118,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Auctioneer - Our Future Faces",
+    "snr_vs_own_ref_db": 4.63932862772351,
+    "mel_vs_own_ref_db": 4.1772284557566195,
+    "snr_vs_downmix_db": 4.6795971289566625,
+    "mel_vs_downmix_db": 4.093549054213267,
+    "snr_vs_stereo_db": 4.63932862772351,
+    "mel_vs_stereo_db": 4.1772284557566195,
+    "mid_snr_vs_stereo_db": 4.7026,
+    "side_snr_vs_stereo_db": -0.7863,
+    "side_energy_ratio_db": -5.046,
+    "side_status": "ok",
+    "rec_width_db": -27.03,
+    "rec_icc": 0.9972,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Celestial Shore - Die For Us",
+    "snr_vs_own_ref_db": 4.594838762143518,
+    "mel_vs_own_ref_db": 4.456011418068927,
+    "snr_vs_downmix_db": 4.352221541542487,
+    "mel_vs_downmix_db": 4.430166968046251,
+    "snr_vs_stereo_db": 4.594838762143518,
+    "mel_vs_stereo_db": 4.456011418068927,
+    "mid_snr_vs_stereo_db": 5.7798,
+    "side_snr_vs_stereo_db": 1.8996,
+    "side_energy_ratio_db": -4.3101,
+    "side_status": "ok",
+    "rec_width_db": -9.7,
+    "rec_icc": 0.8065,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Faces On Film - Waiting For Ga",
+    "snr_vs_own_ref_db": 4.75364662172613,
+    "mel_vs_own_ref_db": 4.420362245385547,
+    "snr_vs_downmix_db": 4.8371215176243325,
+    "mel_vs_downmix_db": 4.418535936101029,
+    "snr_vs_stereo_db": 4.75364662172613,
+    "mel_vs_stereo_db": 4.420362245385547,
+    "mid_snr_vs_stereo_db": 4.8892,
+    "side_snr_vs_stereo_db": -0.1847,
+    "side_energy_ratio_db": -5.0614,
+    "side_status": "ok",
+    "rec_width_db": -23.85,
+    "rec_icc": 0.9923,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Helado Negro - Mitad Del Mundo",
+    "snr_vs_own_ref_db": 7.272777755018169,
+    "mel_vs_own_ref_db": 4.710427160997346,
+    "snr_vs_downmix_db": 5.747359984295033,
+    "mel_vs_downmix_db": 4.963757103727534,
+    "snr_vs_stereo_db": 7.272777755018169,
+    "mel_vs_stereo_db": 4.710427160997346,
+    "mid_snr_vs_stereo_db": 8.9695,
+    "side_snr_vs_stereo_db": 3.4293,
+    "side_energy_ratio_db": -2.0384,
+    "side_status": "ok",
+    "rec_width_db": -8.49,
+    "rec_icc": 0.7536,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Hop Along - Sister Cities",
+    "snr_vs_own_ref_db": 4.330410325892609,
+    "mel_vs_own_ref_db": 4.259019595103713,
+    "snr_vs_downmix_db": 3.7354776980923186,
+    "mel_vs_downmix_db": 4.155059911056249,
+    "snr_vs_stereo_db": 4.330410325892609,
+    "mel_vs_stereo_db": 4.259019595103713,
+    "mid_snr_vs_stereo_db": 5.3404,
+    "side_snr_vs_stereo_db": 2.1053,
+    "side_energy_ratio_db": -3.6866,
+    "side_status": "ok",
+    "rec_width_db": -8.79,
+    "rec_icc": 0.7673,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": false
+   },
+   {
+    "track": "Invisible Familiars - Disturbing Wildlife",
+    "snr_vs_own_ref_db": 10.945011800246899,
+    "mel_vs_own_ref_db": 4.337314024530654,
+    "snr_vs_downmix_db": 11.043120784334828,
+    "mel_vs_downmix_db": 4.28100063312061,
+    "snr_vs_stereo_db": 10.945011800246899,
+    "mel_vs_stereo_db": 4.337314024530654,
+    "mid_snr_vs_stereo_db": 11.0814,
+    "side_snr_vs_stereo_db": -0.8425,
+    "side_energy_ratio_db": -4.8312,
+    "side_status": "ok",
+    "rec_width_db": -31.5,
+    "rec_icc": 0.999,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   }
+  ],
+  "dualmode_3k": [
+   {
+    "track": "ANiMAL - Rockshow",
+    "snr_vs_own_ref_db": 5.8341407826335345,
+    "mel_vs_own_ref_db": 4.348568066616564,
+    "snr_vs_downmix_db": 5.8341407826335345,
+    "mel_vs_downmix_db": 4.348568066616564,
+    "snr_vs_stereo_db": 5.410066019758694,
+    "mel_vs_stereo_db": 4.68083653719995,
+    "mid_snr_vs_stereo_db": 5.8539,
+    "side_snr_vs_stereo_db": -0.1618,
+    "side_energy_ratio_db": -14.8457,
+    "side_status": "ok",
+    "rec_width_db": -28.9,
+    "rec_icc": 0.9985,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Alexander Ross - Goodbye Bolero",
+    "snr_vs_own_ref_db": 6.122880650526825,
+    "mel_vs_own_ref_db": 4.196565940501942,
+    "snr_vs_downmix_db": 6.122880650526825,
+    "mel_vs_downmix_db": 4.196565940501942,
+    "snr_vs_stereo_db": 4.905560776005663,
+    "mel_vs_stereo_db": 4.545289124277582,
+    "mid_snr_vs_stereo_db": 6.1488,
+    "side_snr_vs_stereo_db": -0.0677,
+    "side_energy_ratio_db": -19.0217,
+    "side_status": "ok",
+    "rec_width_db": -28.06,
+    "rec_icc": 0.9977,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Alexander Ross - Velvet Curtain",
+    "snr_vs_own_ref_db": 5.286863108565874,
+    "mel_vs_own_ref_db": 4.0904995150524615,
+    "snr_vs_downmix_db": 5.286863108565874,
+    "mel_vs_downmix_db": 4.0904995150524615,
+    "snr_vs_stereo_db": 3.8978897741169303,
+    "mel_vs_stereo_db": 4.646979130765658,
+    "mid_snr_vs_stereo_db": 5.3131,
+    "side_snr_vs_stereo_db": -0.0247,
+    "side_energy_ratio_db": -19.8632,
+    "side_status": "ok",
+    "rec_width_db": -27.17,
+    "rec_icc": 0.997,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Atlantis Bound - It Was My Fault For Waiting",
+    "snr_vs_own_ref_db": 7.497235169589455,
+    "mel_vs_own_ref_db": 3.6082727660335125,
+    "snr_vs_downmix_db": 7.497235169589455,
+    "mel_vs_downmix_db": 3.6082727660335125,
+    "snr_vs_stereo_db": 4.823917692558471,
+    "mel_vs_stereo_db": 4.666714947448343,
+    "mid_snr_vs_stereo_db": 7.5258,
+    "side_snr_vs_stereo_db": -0.0154,
+    "side_energy_ratio_db": -22.8386,
+    "side_status": "ok",
+    "rec_width_db": -29.09,
+    "rec_icc": 0.9978,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Auctioneer - Our Future Faces",
+    "snr_vs_own_ref_db": 4.68030980411757,
+    "mel_vs_own_ref_db": 4.091530444367667,
+    "snr_vs_downmix_db": 4.68030980411757,
+    "mel_vs_downmix_db": 4.091530444367667,
+    "snr_vs_stereo_db": 4.632139900479435,
+    "mel_vs_stereo_db": 4.21926133483219,
+    "mid_snr_vs_stereo_db": 4.7001,
+    "side_snr_vs_stereo_db": -1.0162,
+    "side_energy_ratio_db": -5.6932,
+    "side_status": "ok",
+    "rec_width_db": -27.68,
+    "rec_icc": 0.9978,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Celestial Shore - Die For Us",
+    "snr_vs_own_ref_db": 6.691267174551772,
+    "mel_vs_own_ref_db": 4.0995869990878795,
+    "snr_vs_downmix_db": 6.691267174551772,
+    "mel_vs_downmix_db": 4.0995869990878795,
+    "snr_vs_stereo_db": 4.146642469651452,
+    "mel_vs_stereo_db": 4.812309123862894,
+    "mid_snr_vs_stereo_db": 6.7259,
+    "side_snr_vs_stereo_db": -0.025,
+    "side_energy_ratio_db": -22.1289,
+    "side_status": "ok",
+    "rec_width_db": -27.43,
+    "rec_icc": 0.9971,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Faces On Film - Waiting For Ga",
+    "snr_vs_own_ref_db": 4.933920487037935,
+    "mel_vs_own_ref_db": 4.3157879872315235,
+    "snr_vs_downmix_db": 4.933920487037935,
+    "mel_vs_downmix_db": 4.3157879872315235,
+    "snr_vs_stereo_db": 4.798019317466252,
+    "mel_vs_stereo_db": 4.538400252862092,
+    "mid_snr_vs_stereo_db": 4.9618,
+    "side_snr_vs_stereo_db": -0.7812,
+    "side_energy_ratio_db": -7.8631,
+    "side_status": "ok",
+    "rec_width_db": -26.65,
+    "rec_icc": 0.9963,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Helado Negro - Mitad Del Mundo",
+    "snr_vs_own_ref_db": 10.40962487597059,
+    "mel_vs_own_ref_db": 4.366275537297134,
+    "snr_vs_downmix_db": 10.40962487597059,
+    "mel_vs_downmix_db": 4.366275537297134,
+    "snr_vs_stereo_db": 5.883944842922428,
+    "mel_vs_stereo_db": 5.098996322787011,
+    "mid_snr_vs_stereo_db": 10.4669,
+    "side_snr_vs_stereo_db": -0.0111,
+    "side_energy_ratio_db": -22.7218,
+    "side_status": "ok",
+    "rec_width_db": -29.16,
+    "rec_icc": 0.9979,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Hop Along - Sister Cities",
+    "snr_vs_own_ref_db": 6.647145396211856,
+    "mel_vs_own_ref_db": 3.7548573903453684,
+    "snr_vs_downmix_db": 6.647145396211856,
+    "mel_vs_downmix_db": 3.7548573903453684,
+    "snr_vs_stereo_db": 3.9601910180043873,
+    "mel_vs_stereo_db": 5.019192850581458,
+    "mid_snr_vs_stereo_db": 6.6685,
+    "side_snr_vs_stereo_db": -0.0183,
+    "side_energy_ratio_db": -24.5875,
+    "side_status": "ok",
+    "rec_width_db": -29.53,
+    "rec_icc": 0.9984,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   },
+   {
+    "track": "Invisible Familiars - Disturbing Wildlife",
+    "snr_vs_own_ref_db": 11.07777662480567,
+    "mel_vs_own_ref_db": 4.236861677501107,
+    "snr_vs_downmix_db": 11.07777662480567,
+    "mel_vs_downmix_db": 4.236861677501107,
+    "snr_vs_stereo_db": 10.965325503218885,
+    "mel_vs_stereo_db": 4.354505544741319,
+    "mid_snr_vs_stereo_db": 11.1098,
+    "side_snr_vs_stereo_db": -1.061,
+    "side_energy_ratio_db": -5.6448,
+    "side_status": "ok",
+    "rec_width_db": -32.31,
+    "rec_icc": 0.9992,
+    "rec_dual_mono": false,
+    "rec_near_dual_mono": true
+   }
+  ]
+ },
+ "summary": {
+  "stereo_24k": {
+   "snr_vs_own_ref_db": {
+    "n": 10,
+    "median": 11.205,
+    "min": 9.299,
+    "max": 17.49
+   },
+   "mel_vs_own_ref_db": {
+    "n": 10,
+    "median": 3.035,
+    "min": 2.821,
+    "max": 3.582
+   },
+   "snr_vs_downmix_db": {
+    "n": 10,
+    "median": 7.145,
+    "min": 5.068,
+    "max": 17.34
+   },
+   "mel_vs_downmix_db": {
+    "n": 10,
+    "median": 3.25,
+    "min": 2.765,
+    "max": 4.09
+   },
+   "snr_vs_stereo_db": {
+    "n": 10,
+    "median": 11.205,
+    "min": 9.299,
+    "max": 17.49
+   },
+   "mel_vs_stereo_db": {
+    "n": 10,
+    "median": 3.035,
+    "min": 2.821,
+    "max": 3.582
+   },
+   "side_snr_vs_stereo_db": {
+    "n": 10,
+    "median": 6.995,
+    "min": 1.517,
+    "max": 10.337
+   },
+   "side_energy_ratio_db": {
+    "n": 10,
+    "median": -0.942,
+    "min": -3.346,
+    "max": -0.297
+   },
+   "rec_width_db": {
+    "n": 10,
+    "median": -8.865,
+    "min": -28.3,
+    "max": -6.26
+   },
+   "n_tracks": 10,
+   "rec_dual_mono": 0,
+   "rec_near_dual_mono": 2
+  },
+  "dualmode_24k": {
+   "snr_vs_own_ref_db": {
+    "n": 10,
+    "median": 12.953,
+    "min": 10.706,
+    "max": 19.06
+   },
+   "mel_vs_own_ref_db": {
+    "n": 10,
+    "median": 2.747,
+    "min": 2.401,
+    "max": 3.076
+   },
+   "snr_vs_downmix_db": {
+    "n": 10,
+    "median": 12.953,
+    "min": 10.706,
+    "max": 19.06
+   },
+   "mel_vs_downmix_db": {
+    "n": 10,
+    "median": 2.747,
+    "min": 2.401,
+    "max": 3.076
+   },
+   "snr_vs_stereo_db": {
+    "n": 10,
+    "median": 7.537,
+    "min": 5.7,
+    "max": 17.148
+   },
+   "mel_vs_stereo_db": {
+    "n": 10,
+    "median": 3.441,
+    "min": 2.846,
+    "max": 4.341
+   },
+   "side_snr_vs_stereo_db": {
+    "n": 10,
+    "median": -0.037,
+    "min": -0.892,
+    "max": 0.002
+   },
+   "side_energy_ratio_db": {
+    "n": 10,
+    "median": -21.712,
+    "min": -28.428,
+    "max": -7.714
+   },
+   "rec_width_db": {
+    "n": 10,
+    "median": -31.74,
+    "min": -34.92,
+    "max": -29.54
+   },
+   "n_tracks": 10,
+   "rec_dual_mono": 0,
+   "rec_near_dual_mono": 10
+  },
+  "stereo_3k": {
+   "snr_vs_own_ref_db": {
+    "n": 10,
+    "median": 4.938,
+    "min": 4.33,
+    "max": 10.945
+   },
+   "mel_vs_own_ref_db": {
+    "n": 10,
+    "median": 4.396,
+    "min": 3.93,
+    "max": 4.71
+   },
+   "snr_vs_downmix_db": {
+    "n": 10,
+    "median": 4.829,
+    "min": 3.735,
+    "max": 11.043
+   },
+   "mel_vs_downmix_db": {
+    "n": 10,
+    "median": 4.365,
+    "min": 3.974,
+    "max": 4.964
+   },
+   "snr_vs_stereo_db": {
+    "n": 10,
+    "median": 4.938,
+    "min": 4.33,
+    "max": 10.945
+   },
+   "mel_vs_stereo_db": {
+    "n": 10,
+    "median": 4.396,
+    "min": 3.93,
+    "max": 4.71
+   },
+   "side_snr_vs_stereo_db": {
+    "n": 10,
+    "median": 1.869,
+    "min": -0.843,
+    "max": 3.429
+   },
+   "side_energy_ratio_db": {
+    "n": 10,
+    "median": -3.998,
+    "min": -9.276,
+    "max": -2.038
+   },
+   "rec_width_db": {
+    "n": 10,
+    "median": -11.68,
+    "min": -31.5,
+    "max": -8.49
+   },
+   "n_tracks": 10,
+   "rec_dual_mono": 0,
+   "rec_near_dual_mono": 4
+  },
+  "dualmode_3k": {
+   "snr_vs_own_ref_db": {
+    "n": 10,
+    "median": 6.385,
+    "min": 4.68,
+    "max": 11.078
+   },
+   "mel_vs_own_ref_db": {
+    "n": 10,
+    "median": 4.148,
+    "min": 3.608,
+    "max": 4.366
+   },
+   "snr_vs_downmix_db": {
+    "n": 10,
+    "median": 6.385,
+    "min": 4.68,
+    "max": 11.078
+   },
+   "mel_vs_downmix_db": {
+    "n": 10,
+    "median": 4.148,
+    "min": 3.608,
+    "max": 4.366
+   },
+   "snr_vs_stereo_db": {
+    "n": 10,
+    "median": 4.811,
+    "min": 3.898,
+    "max": 10.965
+   },
+   "mel_vs_stereo_db": {
+    "n": 10,
+    "median": 4.657,
+    "min": 4.219,
+    "max": 5.099
+   },
+   "side_snr_vs_stereo_db": {
+    "n": 10,
+    "median": -0.046,
+    "min": -1.061,
+    "max": -0.011
+   },
+   "side_energy_ratio_db": {
+    "n": 10,
+    "median": -19.442,
+    "min": -24.588,
+    "max": -5.645
+   },
+   "rec_width_db": {
+    "n": 10,
+    "median": -28.48,
+    "min": -32.31,
+    "max": -26.65
+   },
+   "n_tracks": 10,
+   "rec_dual_mono": 0,
+   "rec_near_dual_mono": 10
+  }
+ }
+}

@@ -53,3 +53,30 @@ def test_classify_defect_covers_the_three_modes():
     assert narrowed["mode"] == "收窄"
     clean = classify_defect(rows(), metrics)
     assert clean["mode"] == "未见明显缺陷"
+
+
+def test_phase_gate_excludes_waveform_values_from_aggregates():
+    """A phase-blind track must not enter the waveform median (v0.6 gate)."""
+    from scripts.summary_table import summarize_metrics
+
+    good = {"phase_status": "preserved", "mel_db": 2.0, "side_snr_db": 5.0,
+            "snr_db": 8.0, "coh_ratio_4_8k": 0.9}
+    bad = {"phase_status": "phase_unreliable", "mel_db": 5.0, "side_snr_db": -40.0,
+           "snr_db": -2.0, "coh_ratio_4_8k": 0.1}
+    out = summarize_metrics([good, bad])
+    assert out["mel_db"]["n"] == 2          # content metric: both tracks count
+    assert out["side_snr_db"]["n"] == 1     # waveform metric: only the valid track
+    assert out["side_snr_db"]["median"] == 5.0
+    assert out["phase_sample_corr"]["n"] == 0  # key absent from rows -> no data
+
+
+def test_classify_defect_flags_broken_decode_before_stereo_modes():
+    from scripts.summary_table import classify_defect
+
+    rows = [{"flags": ["dual_mono"], "stereo_decorrelated": False,
+             "side_energy_ratio_db": 0.0}] * 3
+    out = classify_defect(rows, {"side_energy_ratio_db": {"median": 0.0},
+                                 "coh_ratio_4_8k": {"median": 1.0},
+                                 "side_corr": {"median": 1.0}},
+                          phase_unreliable=True, content_lost=True)
+    assert out["mode"] == "重建损坏（内容丢失）"

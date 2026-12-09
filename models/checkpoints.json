@@ -28,7 +28,8 @@
   "md5": "e553313e31b85aa2bc3b456b6f1c77dc",
   "source": "ModelScope facebook/encodec_48khz (transformers format), downloaded 2026-12-08 for the 48 kHz tier",
   "structure": "joint stereo (encoder.layers.0.conv.weight [32,2,7]), 16 quantizers, codebook 1024",
-  "verified_at": "2026-12-08"
+  "verified_at": "2026-12-08",
+  "reused_for": "2026-12-09 dual-mono 2x2 decomposition (scripts/recon_encodec48k_dualmode.py); md5 re-verified, deleted after run"
  },
  "hunyuan_foley_dacvae": {
   "path": "models/hunyuan_foley/vae_128d_48k.pth",

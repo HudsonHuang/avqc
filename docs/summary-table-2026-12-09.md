@@ -7,24 +7,56 @@
 
 v1 用的 `score_audio` / `score_audio_pair` 已从所有对比表里删掉，JSON 里保留原始记录。理由：**它区分不出好坏**（五家 64–97 分，排序与判别量不一致），而且 `stereo_decorrelated` 的 15 分权重**没有经过听感人评校准**——按总分排名等于让一个未校准的权重做结论。本表改为**逐产品挑毛病**：每条毛病都要能追到具体曲目和数值。
 
+## 0.5 相位保真复议（v0.6 门限，全部产品口径重算）
+
+v0.6 之前只有 WavTokenizer 被标了「相位不保真」；这一节把同一门限**回审到每一个已评测产品**。判据在 `avqc.metrics.measure_phase_fidelity`（本次补进包、带测试）：先按互相关对齐，再算三项相关——**逐样本相关**（相位保真）、**包络相关**（帧 RMS）、**幅度谱相关**（64 带 log-mel）。判定：逐样本相关 ≤ 0.20 且 max(包络, 幅度谱) ≥ 0.30 ⇒ **波形类指标（SNR / side SNR / 相干比 / IPD / side 能量）N/A**；两者都近零 ⇒ 解码损坏。
+
+| 产品 | 档 | n | 逐样本相关（相位） | 包络相关 | 幅度谱相关 | 逐首判定 | 波形指标 |
+|---|---|---|---|---|---|---|---|
+| H3 AudioVAE | 32k | 10 | 0.94 (0.89–0.98) | 1.00 (0.99–1.00) | 0.98 (0.96–0.99) | preserved×10 | 波形指标可用 |
+| WavTokenizer 40 Hz（mono 交付） | 24k | 10 | 0.04 (0.03–0.07) | 0.62 (0.11–0.82) | 0.83 (0.62–0.94) | phase_unreliable×10 | **N/A（相位不保真）** |
+| WavTokenizer 40 Hz（逐声道，诊断） | 24k | 10 | 0.03 (0.02–0.07) | 0.59 (0.31–0.83) | 0.85 (0.76–0.93) | phase_unreliable×10 | **N/A（相位不保真）** |
+| EnCodec 32 kHz（mono 交付） | 32k | 10 | 0.78 (0.71–0.93) | 0.94 (0.81–0.97) | 0.94 (0.93–0.97) | preserved×10 | 波形指标可用 |
+| EnCodec 32 kHz（逐声道，诊断） | 32k | 10 | 0.83 (0.77–0.93) | 0.95 (0.92–0.98) | 0.95 (0.93–0.97) | preserved×10 | 波形指标可用 |
+| SAO 1.0 VAE | 44.1k | 10 | 0.84 (0.82–0.96) | 0.98 (0.94–0.99) | 0.97 (0.95–0.98) | preserved×10 | 波形指标可用 |
+| SA3 SAME codec | 44.1k | 10 | 0.96 (0.91–0.99) | 1.00 (0.98–1.00) | 0.97 (0.96–0.98) | preserved×10 | 波形指标可用 |
+| DAC 44.1 kHz | 44.1k | 10 | 0.96 (0.92–0.98) | 0.99 (0.98–0.99) | 0.98 (0.97–0.99) | preserved×10 | 波形指标可用 |
+| Encodec 48 kHz | 48k | 10 | 0.96 (0.94–0.99) | 0.99 (0.98–1.00) | 0.95 (0.94–0.97) | preserved×10 | 波形指标可用 |
+| Opus 128 kbps | 48k | 10 | 1.00 (0.99–1.00) | 1.00 (1.00–1.00) | 0.96 (0.94–0.99) | preserved×10 | 波形指标可用 |
+| AAC-LC 128 kbps | 44.1k | 10 | 1.00 (0.99–1.00) | 1.00 (1.00–1.00) | 0.93 (0.88–0.97) | preserved×10 | 波形指标可用 |
+| MP3 128 kbps | 44.1k | 10 | 1.00 (1.00–1.00) | 1.00 (1.00–1.00) | 0.92 (0.87–0.96) | preserved×10 | 波形指标可用 |
+| HunyuanVideo-Foley DAC-VAE（交付口径） | 48k | 10 | 0.92 (0.87–1.00) | 0.98 (0.86–1.00) | 0.94 (0.92–0.97) | preserved×10 | 波形指标可用 |
+| Hunyuan DAC-VAE（逐声道，诊断） | 48k | 10 | 0.99 (0.97–1.00) | 1.00 (1.00–1.00) | 0.94 (0.92–0.98) | preserved×10 | 波形指标可用 |
+
+**改判清单（就地划掉，不悄悄改数字）**
+
+- 维持 N/A：WavTokenizer 40 Hz（mono 交付）（10/10 首）、WavTokenizer 40 Hz（逐声道，诊断）（10/10 首）。
+- **没有新增改判**：其余产品口径的逐样本相关中位全部高于 0.20，此前报过的波形指标继续有效。
+
+分离度：有效产品逐样本相关中位 0.78–1.00，不适用产品 0.03–0.04——门限不是靠调参卡出来的，两类之间没有中间地带。
+
+> 上一版 WavTokenizer 的「包络 0.41 / 幅度谱 0.63」是临时脚本读数（整段下混、未先对齐）；包内实现（先对齐、逐声道、−60 dB 静音门）给的是上表的值。两套读法**都**远高于内容门限、**都**远低于波形门限，结论不变；从此以包内读数为准，脚本里不再有第二套实现。
+
 ## 1 总览（不评分）
 
 | 产品 | 档 | 性质 | 立体声结构 | 缺陷类型 | 主要优点 | 主要毛病 |
 |---|---|---|---|---|---|---|
 | H3 AudioVAE | 32k | generative VAE | per-channel (2 encodes/track) | 脱钩（9/10 塌陷） | mel 2.24 dB（档内最低） | 脱钩 9/10（4–8k 0.67） |
-| WavTokenizer 40 Hz（mono 交付） | 24k | tokenizer baseline (mono delivery) | mono tokenizer → dual mono delivery | 无双声道 | — | 无双声道 10/10 |
+| WavTokenizer 40 Hz（mono 交付） | 24k | tokenizer baseline (mono delivery) | mono tokenizer → dual mono delivery | 无双声道（dual_mono 10/10）；相位不保真（波形指标 N/A） | — | 无双声道 10/10；相位不保真（波形指标 N/A） |
 | WavTokenizer 40 Hz（逐声道，诊断） | 24k | tokenizer baseline (diagnostic) | per-channel, not a delivery path | 相位不保真（脱钩不可判） | mel 4.79 dB（档内最低） | 相位不保真（脱钩不可判） |
-| EnCodec 32 kHz（mono 交付） | 32k | codec baseline (mono delivery) | mono codec → dual mono delivery | 无双声道（0/10 塌陷） | 无削波 / 断音 / 工频 | 无双声道 10/10 |
+| EnCodec 32 kHz（mono 交付） | 32k | codec baseline (mono delivery) | mono codec → dual mono delivery | 无双声道（dual_mono 10/10） | 无削波 / 断音 / 工频 | 无双声道 10/10 |
 | EnCodec 32 kHz（逐声道，诊断） | 32k | codec baseline (diagnostic) | per-channel, not a delivery path | 脱钩（8/10 塌陷） | 无削波 / 断音 / 工频 | 脱钩 8/10（4–8k 0.71） |
 | SAO 1.0 VAE | 44.1k | generative VAE | joint stereo (1 encode/track) | 未见明显缺陷（0/10 塌陷） | 相干比 1.00（未脱钩） | 带宽损失 1/10 |
 | SA3 SAME codec | 44.1k | generative VAE | joint stereo (1 encode/track) | 部分脱钩（1/10 塌陷） | 相干比 0.98（未脱钩） | 部分脱钩 1/10（4–8k 0.98） |
 | DAC 44.1 kHz | 44.1k | codec baseline | mono codec, per-channel delivery | 脱钩（9/10 塌陷） | mel 2.14 dB（档内最低） | 脱钩 9/10（4–8k 0.54） |
 | Encodec 48 kHz | 48k | codec baseline | joint stereo (1 encode/track) | 收窄（0/10 塌陷） | 相干比 1.17（未脱钩） | 收窄（side -0.94 dB） |
-| Opus 128 kbps | 48k | engineering codec | joint stereo (1 encode/track) | 未见明显缺陷（0/10 塌陷） | mel 1.55 dB（档内最低） | 近双单声道 2/10 |
+| Opus 128 kbps | 48k | engineering codec (reference baseline) | joint stereo (1 encode/track) | 未见明显缺陷（0/10 塌陷） | mel 1.55 dB（档内最低） | 近双单声道 2/10 |
 | AAC-LC 128 kbps | 44.1k | engineering codec | joint stereo (M/S coding) | 部分脱钩（3/10 塌陷） | 相干比 0.95（未脱钩） | 部分脱钩 3/10（4–8k 0.95） |
 | MP3 128 kbps | 44.1k | engineering codec | joint stereo | 未见明显缺陷（0/10 塌陷） | side SNR 17.43 dB（档内最高） | 近双单声道 1/10 |
-| HunyuanVideo-Foley DAC-VAE（交付口径） | 48k | generative VAE | mono VAE → dual mono delivery | 无双声道（0/10 塌陷） | 无削波 / 断音 / 工频 | 无双声道 10/10 |
+| HunyuanVideo-Foley DAC-VAE（交付口径） | 48k | generative VAE | mono VAE → dual mono delivery | 无双声道（dual_mono 10/10） | 无削波 / 断音 / 工频 | 无双声道 10/10 |
 | Hunyuan DAC-VAE（逐声道，诊断） | 48k | generative VAE (diagnostic) | per-channel, not a delivery path | 脱钩（8/10 塌陷） | 无削波 / 断音 / 工频 | 脱钩 8/10（4–8k 0.80） |
+
+> **`Opus 128 kbps` 是参照基准，不是参赛者。** side SNR 15.76 dB / 4–8k 相干比 1.00 / IPD 2.3° 是人类工程 codec 在 128 kbps 立体声下做到的上界参考：它同时校准了「这套指标在已知良好对象上应该读出什么」，第一次给「立体声最多能保到什么程度」一个数字。**它不是生成模型该达到的目标**——生成模型的输入是自己 VAE 的 latent，不是原始波形，两者路径不同，只作量级参照。
 
 ## 2 刺激自检（同一段 MUSDB 10–20 s 窗口）
 
@@ -81,7 +113,7 @@ v1 用的 `score_audio` / `score_audio_pair` 已从所有对比表里删掉，JS
 | 产品 | 性质 | 立体声结构 | n | mel-L1 dB | side SNR dB | 4–8k 相干比 | 4–8k IPD MAE | mid-side gap dB | 立体声缺陷 | 参考相对 flag 首数 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Encodec 48 kHz | codec baseline | joint stereo (1 encode/track) | 10 | 3.04 (2.82–3.58) | 7.00 (1.52–10.34) | 1.17 (1.00–2.77) [n=9] | 4.82 (3.08–25.33) [n=7] | 5.73 (1.29–13.78) | 收窄（0/10 塌陷 flag） | 0/10 |
-| Opus 128 kbps | engineering codec | joint stereo (1 encode/track) | 10 | 1.55 (0.95–1.69) | 15.76 (3.33–23.99) | 1.00 (1.00–1.03) [n=9] | 2.29 (1.50–4.90) [n=7] | 7.63 (3.64–21.92) | 未见明显缺陷（0/10 塌陷 flag） | 0/10 |
+| Opus 128 kbps | engineering codec (reference baseline) | joint stereo (1 encode/track) | 10 | 1.55 (0.95–1.69) | 15.76 (3.33–23.99) | 1.00 (1.00–1.03) [n=9] | 2.29 (1.50–4.90) [n=7] | 7.63 (3.64–21.92) | 未见明显缺陷（0/10 塌陷 flag） | 0/10 |
 | HunyuanVideo-Foley DAC-VAE（交付口径） | generative VAE | mono VAE → dual mono delivery | 10 | 3.80 (3.19–5.19) | 0.00 (0.00–0.00) | 1.18 (1.00–2.79) [n=9] | 5.11 (2.19–24.39) [n=7] | 17.13 (12.88–34.88) | 无双声道（0/10 塌陷 flag） | 2/10（bandwidth_loss×2） |
 | Hunyuan DAC-VAE（逐声道，诊断） | generative VAE (diagnostic) | per-channel, not a delivery path | 10 | 2.97 (2.24–3.22) | 11.79 (2.45–31.12) | 0.80 (0.47–0.94) [n=9] | 7.35 (5.15–26.08) [n=6] | 4.52 (-0.62–12.83) | 脱钩（8/10 塌陷 flag） | 8/10（stereo_decorrelated×8） |
 
@@ -99,6 +131,8 @@ v1 用的 `score_audio` / `score_audio_pair` 已从所有对比表里删掉，JS
 
 #### WavTokenizer 40 Hz（mono 交付）（24k / tokenizer baseline (mono delivery) / mono tokenizer → dual mono delivery）
 
+> 相位保真：逐样本 0.04、包络 0.62、幅度谱 0.83 → **N/A（相位不保真）**。
+
 **它做对了什么**
 
 - rolloff999 相对比中位 1.10，没有相对带宽损失
@@ -107,7 +141,7 @@ v1 用的 `score_audio` / `score_audio_pair` 已从所有对比表里删掉，JS
 
 | 缺陷 | 触发 | 频段/位置 | 具体条目（曲目：数值） |
 |---|---|---|---|
-| 无双声道（单声道 VAE + 复制双声道） | 10/10 | 全带 | ANiMAL - Rockshow：side SNR 0.00 dB；Alexander Ross - Goodbye Bolero：side SNR 0.00 dB；Alexander Ross - Velvet Curtain：side SNR 0.00 dB；Atlantis Bound - It Was My Fault For Waiting：side SNR 0.00 dB；Auctioneer - Our Future Faces：side SNR 0.00 dB；Celestial Shore - Die For Us：side SNR 0.00 dB；Faces On Film - Waiting For Ga：side SNR 0.00 dB；Helado Negro - Mitad Del Mundo：side SNR 0.00 dB；Hop Along - Sister Cities：side SNR 0.00 dB；Invisible Familiars - Disturbing Wildlife：side SNR 0.00 dB |
+| 无双声道（模型单声道，交付时复制双声道） | 10/10 | 全带 | ANiMAL - Rockshow：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Alexander Ross - Goodbye Bolero：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Alexander Ross - Velvet Curtain：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Atlantis Bound - It Was My Fault For Waiting：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Auctioneer - Our Future Faces：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Celestial Shore - Die For Us：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Faces On Film - Waiting For Ga：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Helado Negro - Mitad Del Mundo：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Hop Along - Sister Cities：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）；Invisible Familiars - Disturbing Wildlife：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位） |
 | 窄带（有效带宽 <4 kHz） | 1/10 | 全带带宽 | Helado Negro - Mitad Del Mundo：有效带宽 2279 Hz |
 
 > 脱钩 / 收窄 / 带宽损失是**参考相对**判据；电话带 / 窄带 / 近双单声道是**绝对**判据（文件自身属性，可能继承源素材的带宽或声像）。
@@ -118,9 +152,11 @@ v1 用的 `score_audio` / `score_audio_pair` 已从所有对比表里删掉，JS
 
 **一句话判词**
 
-WavTokenizer 40 Hz（mono 交付）：mel-L1 5.27 dB，但波形 SNR -2.16 dB、逐样本相关≈0——它保住了包络/频谱、没保住相位；相位类指标不能当保真判据。
+WavTokenizer 40 Hz（mono 交付）：mel-L1 5.27 dB，但波形 SNR N/A（该产品全部曲目波形指标作废）、逐样本相关≈0——它保住了包络/频谱、没保住相位；相位类指标不能当保真判据。
 
 #### WavTokenizer 40 Hz（逐声道，诊断）（24k / tokenizer baseline (diagnostic) / per-channel, not a delivery path）
+
+> 相位保真：逐样本 0.03、包络 0.59、幅度谱 0.85 → **N/A（相位不保真）**。
 
 **它做对了什么**
 
@@ -141,11 +177,13 @@ WavTokenizer 40 Hz（mono 交付）：mel-L1 5.27 dB，但波形 SNR -2.16 dB、
 
 **一句话判词**
 
-WavTokenizer 40 Hz（逐声道，诊断）：mel-L1 4.79 dB，但波形 SNR -2.23 dB、逐样本相关≈0——它保住了包络/频谱、没保住相位；相位类指标不能当保真判据。
+WavTokenizer 40 Hz（逐声道，诊断）：mel-L1 4.79 dB，但波形 SNR N/A（该产品全部曲目波形指标作废）、逐样本相关≈0——它保住了包络/频谱、没保住相位；相位类指标不能当保真判据。
 
 ### 32k 档
 
 #### H3 AudioVAE（32k / generative VAE / per-channel (2 encodes/track)）
+
+> 相位保真：逐样本 0.94、包络 1.00、幅度谱 0.98 → 波形指标可用。
 
 **它做对了什么**
 
@@ -175,6 +213,8 @@ H3 AudioVAE：4–8k 相干比 0.67、IPD 26.4°（6/10 有效）、9/10 首触�
 
 #### EnCodec 32 kHz（mono 交付）（32k / codec baseline (mono delivery) / mono codec → dual mono delivery）
 
+> 相位保真：逐样本 0.78、包络 0.94、幅度谱 0.94 → 波形指标可用。
+
 **它做对了什么**
 
 - 4–8k IPD MAE 中位 5.0°（7/10 首有效），档内最低
@@ -184,7 +224,7 @@ H3 AudioVAE：4–8k 相干比 0.67、IPD 26.4°（6/10 有效）、9/10 首触�
 
 | 缺陷 | 触发 | 频段/位置 | 具体条目（曲目：数值） |
 |---|---|---|---|
-| 无双声道（单声道 VAE + 复制双声道） | 10/10 | 全带 | ANiMAL - Rockshow：side SNR 0.00 dB；Alexander Ross - Goodbye Bolero：side SNR 0.00 dB；Alexander Ross - Velvet Curtain：side SNR 0.00 dB；Atlantis Bound - It Was My Fault For Waiting：side SNR 0.00 dB；Auctioneer - Our Future Faces：side SNR 0.00 dB；Celestial Shore - Die For Us：side SNR 0.00 dB；Faces On Film - Waiting For Ga：side SNR 0.00 dB；Helado Negro - Mitad Del Mundo：side SNR 0.00 dB；Hop Along - Sister Cities：side SNR 0.00 dB；Invisible Familiars - Disturbing Wildlife：side SNR 0.00 dB |
+| 无双声道（模型单声道，交付时复制双声道） | 10/10 | 全带 | ANiMAL - Rockshow：side SNR 0.00 dB；Alexander Ross - Goodbye Bolero：side SNR 0.00 dB；Alexander Ross - Velvet Curtain：side SNR 0.00 dB；Atlantis Bound - It Was My Fault For Waiting：side SNR 0.00 dB；Auctioneer - Our Future Faces：side SNR 0.00 dB；Celestial Shore - Die For Us：side SNR 0.00 dB；Faces On Film - Waiting For Ga：side SNR 0.00 dB；Helado Negro - Mitad Del Mundo：side SNR 0.00 dB；Hop Along - Sister Cities：side SNR 0.00 dB；Invisible Familiars - Disturbing Wildlife：side SNR 0.00 dB |
 | 相对带宽损失 | 2/10 | rolloff999 | Alexander Ross - Goodbye Bolero：rolloff 比 0.81；Atlantis Bound - It Was My Fault For Waiting：rolloff 比 0.67 |
 | 电话带（有效带宽 <8 kHz） | 3/10 | 全带带宽 | Atlantis Bound - It Was My Fault For Waiting：有效带宽 6031 Hz；Hop Along - Sister Cities：有效带宽 6109 Hz；Invisible Familiars - Disturbing Wildlife：有效带宽 7273 Hz |
 | 窄带（有效带宽 <4 kHz） | 2/10 | 全带带宽 | Faces On Film - Waiting For Ga：有效带宽 2492 Hz；Helado Negro - Mitad Del Mundo：有效带宽 1758 Hz |
@@ -200,6 +240,8 @@ H3 AudioVAE：4–8k 相干比 0.67、IPD 26.4°（6/10 有效）、9/10 首触�
 EnCodec 32 kHz（mono 交付）：交付就是单声道复制（dual_mono 10/10），side SNR 0.00 dB——没有立体声可言，不存在「立体声好坏」的结论。
 
 #### EnCodec 32 kHz（逐声道，诊断）（32k / codec baseline (diagnostic) / per-channel, not a delivery path）
+
+> 相位保真：逐样本 0.83、包络 0.95、幅度谱 0.95 → 波形指标可用。
 
 **它做对了什么**
 
@@ -229,6 +271,8 @@ EnCodec 32 kHz（逐声道，诊断）：4–8k 相干比 0.71、IPD 16.3°（5/
 
 #### SAO 1.0 VAE（44.1k / generative VAE / joint stereo (1 encode/track)）
 
+> 相位保真：逐样本 0.84、包络 0.98、幅度谱 0.97 → 波形指标可用。
+
 **它做对了什么**
 
 - 4–8k 相干比中位 1.00（≥0.95：未脱钩）
@@ -254,6 +298,8 @@ EnCodec 32 kHz（逐声道，诊断）：4–8k 相干比 0.71、IPD 16.3°（5/
 SAO 1.0 VAE：相干比 1.00、side 能量 +0.34 dB、IPD 8.3°（7/10 有效）——参考的左右关系基本保住，主要问题在 mel-L1 2.98 dB 的频谱细节。
 
 #### SA3 SAME codec（44.1k / generative VAE / joint stereo (1 encode/track)）
+
+> 相位保真：逐样本 0.96、包络 1.00、幅度谱 0.97 → 波形指标可用。
 
 **它做对了什么**
 
@@ -282,6 +328,8 @@ SA3 SAME codec：相干比中位 0.98、side 能量 -0.06 dB；大部分片段�
 
 #### DAC 44.1 kHz（44.1k / codec baseline / mono codec, per-channel delivery）
 
+> 相位保真：逐样本 0.96、包络 0.99、幅度谱 0.98 → 波形指标可用。
+
 **它做对了什么**
 
 - mel-L1 中位 2.14 dB，是 44.1k 档 5 个产品里最低
@@ -307,6 +355,8 @@ SA3 SAME codec：相干比中位 0.98、side 能量 -0.06 dB；大部分片段�
 DAC 44.1 kHz：4–8k 相干比 0.54、IPD 8.7°（3/10 有效）、9/10 首触发——它把 ≥2 kHz 的左右关系弄丢了，而 mel-L1 2.14 dB 仍接近参考：坏的是相位，不是频谱。
 
 #### AAC-LC 128 kbps（44.1k / engineering codec / joint stereo (M/S coding)）
+
+> 相位保真：逐样本 1.00、包络 1.00、幅度谱 0.93 → 波形指标可用。
 
 **它做对了什么**
 
@@ -334,6 +384,8 @@ DAC 44.1 kHz：4–8k 相干比 0.54、IPD 8.7°（3/10 有效）、9/10 首触�
 AAC-LC 128 kbps：相干比中位 0.95、side 能量 -0.05 dB；大部分片段保住了左右关系，但 3/10 首在 ≥2 kHz 脱钩（逐首见毛病清单）。
 
 #### MP3 128 kbps（44.1k / engineering codec / joint stereo）
+
+> 相位保真：逐样本 1.00、包络 1.00、幅度谱 0.92 → 波形指标可用。
 
 **它做对了什么**
 
@@ -364,6 +416,8 @@ MP3 128 kbps：相干比 0.99、side 能量 -0.42 dB、IPD 2.2°（7/10 有效�
 
 #### Encodec 48 kHz（48k / codec baseline / joint stereo (1 encode/track)）
 
+> 相位保真：逐样本 0.96、包络 0.99、幅度谱 0.95 → 波形指标可用。
+
 **它做对了什么**
 
 - 4–8k 相干比中位 1.17（≥0.95：未脱钩）
@@ -389,7 +443,9 @@ MP3 128 kbps：相干比 0.99、side 能量 -0.42 dB、IPD 2.2°（7/10 有效�
 
 Encodec 48 kHz：相干比 1.17 说明左右没脱钩，但 side 能量 -0.94 dB——立体声像被压窄，不是左右分离。
 
-#### Opus 128 kbps（48k / engineering codec / joint stereo (1 encode/track)）
+#### Opus 128 kbps（48k / engineering codec (reference baseline) / joint stereo (1 encode/track)）
+
+> 相位保真：逐样本 1.00、包络 1.00、幅度谱 0.96 → 波形指标可用。
 
 **它做对了什么**
 
@@ -410,13 +466,15 @@ Encodec 48 kHz：相干比 1.17 说明左右没脱钩，但 side 能量 -0.94 dB
 
 **适用与不适用**
 
-可作为同档立体声参照；但 n=10、无人评，不外推到其他素材或码率。 非生成式 codec，只作工程参照，不进生成式排名。 4–8k IPD 只有 7/10 首有效（其余参考相干 <0.5），高频相位结论只覆盖这 7 首。
+可作为同档立体声参照；但 n=10、无人评，不外推到其他素材或码率。 非生成式 codec，只作工程参照，不进生成式排名。 它是**人类工程 codec 的上界参照**（128 kbps 立体声在成熟编码器下能做到什么），用来校准这套指标在已知良好对象上的读数；**不是生成模型该达到的目标**，因为生成模型的输入是自己 VAE 的 latent，不是原始波形。 4–8k IPD 只有 7/10 首有效（其余参考相干 <0.5），高频相位结论只覆盖这 7 首。
 
 **一句话判词**
 
 Opus 128 kbps：相干比 1.00、side 能量 +0.00 dB、IPD 2.3°（7/10 有效）——参考的左右关系基本保住，主要问题在 mel-L1 1.55 dB 的频谱细节。
 
 #### HunyuanVideo-Foley DAC-VAE（交付口径）（48k / generative VAE / mono VAE → dual mono delivery）
+
+> 相位保真：逐样本 0.92、包络 0.98、幅度谱 0.94 → 波形指标可用。
 
 **它做对了什么**
 
@@ -426,7 +484,7 @@ Opus 128 kbps：相干比 1.00、side 能量 +0.00 dB、IPD 2.3°（7/10 有效�
 
 | 缺陷 | 触发 | 频段/位置 | 具体条目（曲目：数值） |
 |---|---|---|---|
-| 无双声道（单声道 VAE + 复制双声道） | 10/10 | 全带 | ANiMAL - Rockshow：side SNR 0.00 dB；Alexander Ross - Goodbye Bolero：side SNR 0.00 dB；Alexander Ross - Velvet Curtain：side SNR 0.00 dB；Atlantis Bound - It Was My Fault For Waiting：side SNR 0.00 dB；Auctioneer - Our Future Faces：side SNR 0.00 dB；Celestial Shore - Die For Us：side SNR 0.00 dB；Faces On Film - Waiting For Ga：side SNR 0.00 dB；Helado Negro - Mitad Del Mundo：side SNR 0.00 dB；Hop Along - Sister Cities：side SNR 0.00 dB；Invisible Familiars - Disturbing Wildlife：side SNR 0.00 dB |
+| 无双声道（模型单声道，交付时复制双声道） | 10/10 | 全带 | ANiMAL - Rockshow：side SNR 0.00 dB；Alexander Ross - Goodbye Bolero：side SNR 0.00 dB；Alexander Ross - Velvet Curtain：side SNR 0.00 dB；Atlantis Bound - It Was My Fault For Waiting：side SNR 0.00 dB；Auctioneer - Our Future Faces：side SNR 0.00 dB；Celestial Shore - Die For Us：side SNR 0.00 dB；Faces On Film - Waiting For Ga：side SNR 0.00 dB；Helado Negro - Mitad Del Mundo：side SNR 0.00 dB；Hop Along - Sister Cities：side SNR 0.00 dB；Invisible Familiars - Disturbing Wildlife：side SNR 0.00 dB |
 | 相对带宽损失 | 2/10 | rolloff999 | Alexander Ross - Goodbye Bolero：rolloff 比 0.86；Atlantis Bound - It Was My Fault For Waiting：rolloff 比 0.85 |
 | 窄带（有效带宽 <4 kHz） | 1/10 | 全带带宽 | Helado Negro - Mitad Del Mundo：有效带宽 2227 Hz |
 
@@ -441,6 +499,8 @@ Opus 128 kbps：相干比 1.00、side 能量 +0.00 dB、IPD 2.3°（7/10 有效�
 HunyuanVideo-Foley DAC-VAE（交付口径）：交付就是单声道复制（dual_mono 10/10），side SNR 0.00 dB——没有立体声可言，不存在「立体声好坏」的结论。
 
 #### Hunyuan DAC-VAE（逐声道，诊断）（48k / generative VAE (diagnostic) / per-channel, not a delivery path）
+
+> 相位保真：逐样本 0.99、包络 1.00、幅度谱 0.94 → 波形指标可用。
 
 **它做对了什么**
 
@@ -495,9 +555,6 @@ Hunyuan DAC-VAE（逐声道，诊断）：4–8k 相干比 0.80、IPD 7.3°（6/
 | 档 | 比较 | 可比性 | 指标 | n | A 中位（共同有效） | B 中位（共同有效） | Δ | 逐首同向 | 配对符号检验 p | 分布重叠 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 24k | WavTokenizer 40 Hz（mono 交付） vs WavTokenizer 40 Hz（逐声道，诊断） | 含诊断路径 | mel_db | 10 | 5.27 | 4.79 | +0.48 | 10/10 | 0.002 | 是 |
-| 24k | WavTokenizer 40 Hz（mono 交付） vs WavTokenizer 40 Hz（逐声道，诊断） | 含诊断路径 | side_snr_db | 10 | 0.00 | -5.05 | +5.05 | 10/10 | 0.002 | **否** |
-| 24k | WavTokenizer 40 Hz（mono 交付） vs WavTokenizer 40 Hz（逐声道，诊断） | 含诊断路径 | gap_db | 10 | -1.99 | 3.29 | -5.28 | 10/10 | 0.002 | **否** |
-| 24k | WavTokenizer 40 Hz（mono 交付） vs WavTokenizer 40 Hz（逐声道，诊断） | 含诊断路径 | coh_ratio_4_8k | 9 | 1.15 | 0.57 | +0.59 | 9/9 | 0.004 | **否** |
 | 32k | H3 AudioVAE vs EnCodec 32 kHz（mono 交付） | 基线参照 | mel_db | 10 | 2.24 | 4.39 | -2.15 | 10/10 | 0.002 | **否** |
 | 32k | H3 AudioVAE vs EnCodec 32 kHz（mono 交付） | 基线参照 | side_snr_db | 10 | 4.91 | 0.00 | +4.91 | 9/10 | 0.021 | 是 |
 | 32k | H3 AudioVAE vs EnCodec 32 kHz（mono 交付） | 基线参照 | gap_db | 10 | 3.97 | 5.21 | -1.23 | 6/10 | 0.754 | 是 |
@@ -612,7 +669,7 @@ Hunyuan DAC-VAE（逐声道，诊断）：4–8k 相干比 0.80、IPD 7.3°（6/
 
 自动判定（同一档、同一对产品；p<0.05 记为配对可分辨）：
 
-- 24k · WavTokenizer 40 Hz（mono 交付） vs WavTokenizer 40 Hz（逐声道，诊断）（含诊断路径）：配对可分辨：mel_db、side_snr_db、gap_db、coh_ratio_4_8k
+- 24k · WavTokenizer 40 Hz（mono 交付） vs WavTokenizer 40 Hz（逐声道，诊断）（含诊断路径）：配对可分辨：mel_db
 - 32k · H3 AudioVAE vs EnCodec 32 kHz（mono 交付）（基线参照）：配对可分辨：mel_db、side_snr_db、coh_ratio_4_8k、ipd_mae_4_8k；配对不可分辨：gap_db
 - 32k · H3 AudioVAE vs EnCodec 32 kHz（逐声道，诊断）（含诊断路径）：配对可分辨：mel_db、side_snr_db、gap_db；配对不可分辨：coh_ratio_4_8k、ipd_mae_4_8k、side_energy_ratio_db
 - 32k · EnCodec 32 kHz（mono 交付） vs EnCodec 32 kHz（逐声道，诊断）（含诊断路径）：配对可分辨：mel_db、coh_ratio_4_8k；配对不可分辨：side_snr_db、gap_db、ipd_mae_4_8k
@@ -660,31 +717,31 @@ Hunyuan DAC-VAE（逐声道，诊断）：4–8k 相干比 0.80、IPD 7.3°（6/
 
 | 曲目 | mel dB | side SNR | gap | 相干比 2–4k | 相干比 4–8k | IPD 4–8k | side 能量比 dB | pair flags |
 |---|---|---|---|---|---|---|---|---|
-| ANiMAL - Rockshow | 4.45 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal |
-| Alexander Ross - Goodbye Bolero | 5.34 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal |
-| Alexander Ross - Velvet Curtain | 5.20 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, rec_below_signal, telephone_band |
-| Atlantis Bound - It Was My Fault For Waiting | 5.95 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, ref_mostly_silent |
-| Auctioneer - Our Future Faces | 4.73 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal |
-| Celestial Shore - Die For Us | 5.60 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal |
-| Faces On Film - Waiting For Ga | 4.77 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal |
-| Helado Negro - Mitad Del Mundo | 5.41 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, narrowband, rec_below_signal |
-| Hop Along - Sister Cities | 5.49 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, rec_below_signal, telephone_band |
-| Invisible Familiars - Disturbing Wildlife | 4.82 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, rec_below_signal, telephone_band |
+| ANiMAL - Rockshow | 4.45 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal |
+| Alexander Ross - Goodbye Bolero | 5.34 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal |
+| Alexander Ross - Velvet Curtain | 5.20 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, phase_unreliable, rec_below_signal, telephone_band |
+| Atlantis Bound - It Was My Fault For Waiting | 5.95 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, ref_mostly_silent |
+| Auctioneer - Our Future Faces | 4.73 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal |
+| Celestial Shore - Die For Us | 5.60 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal |
+| Faces On Film - Waiting For Ga | 4.77 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal |
+| Helado Negro - Mitad Del Mundo | 5.41 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, narrowband, phase_unreliable, rec_below_signal |
+| Hop Along - Sister Cities | 5.49 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, phase_unreliable, rec_below_signal, telephone_band |
+| Invisible Familiars - Disturbing Wildlife | 4.82 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, phase_unreliable, rec_below_signal, telephone_band |
 
 ### WavTokenizer 40 Hz（逐声道，诊断）（24k，tokenizer baseline (diagnostic)）
 
 | 曲目 | mel dB | side SNR | gap | 相干比 2–4k | 相干比 4–8k | IPD 4–8k | side 能量比 dB | pair flags |
 |---|---|---|---|---|---|---|---|---|
-| ANiMAL - Rockshow | 4.35 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, stereo_decorrelated |
-| Alexander Ross - Goodbye Bolero | 5.06 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, stereo_decorrelated |
-| Alexander Ross - Velvet Curtain | 4.81 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, rec_below_signal, stereo_decorrelated, telephone_band |
-| Atlantis Bound - It Was My Fault For Waiting | 5.05 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, ref_mostly_silent, stereo_decorrelated |
-| Auctioneer - Our Future Faces | 4.69 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, stereo_decorrelated |
-| Celestial Shore - Die For Us | 5.22 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, stereo_decorrelated |
-| Faces On Film - Waiting For Ga | 4.73 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, rec_below_signal, stereo_decorrelated |
-| Helado Negro - Mitad Del Mundo | 4.99 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, narrowband, rec_below_signal, stereo_decorrelated |
-| Hop Along - Sister Cities | 4.42 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, rec_below_signal, telephone_band |
-| Invisible Familiars - Disturbing Wildlife | 4.78 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, rec_below_signal, stereo_decorrelated, telephone_band |
+| ANiMAL - Rockshow | 4.35 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated |
+| Alexander Ross - Goodbye Bolero | 5.06 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated |
+| Alexander Ross - Velvet Curtain | 4.81 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated, telephone_band |
+| Atlantis Bound - It Was My Fault For Waiting | 5.05 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, ref_mostly_silent, stereo_decorrelated |
+| Auctioneer - Our Future Faces | 4.69 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated |
+| Celestial Shore - Die For Us | 5.22 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated |
+| Faces On Film - Waiting For Ga | 4.73 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | bandwidth_limited, low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated |
+| Helado Negro - Mitad Del Mundo | 4.99 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, narrowband, phase_unreliable, rec_below_signal, stereo_decorrelated |
+| Hop Along - Sister Cities | 4.42 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, phase_unreliable, rec_below_signal, telephone_band |
+| Invisible Familiars - Disturbing Wildlife | 4.78 | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | N/A（相位） | low_correlation, phase_unreliable, rec_below_signal, stereo_decorrelated, telephone_band |
 
 ### EnCodec 32 kHz（mono 交付）（32k，codec baseline (mono delivery)）
 
@@ -776,7 +833,7 @@ Hunyuan DAC-VAE（逐声道，诊断）：4–8k 相干比 0.80、IPD 7.3°（6/
 | Hop Along - Sister Cities | 3.10 | 6.07 | 5.07 | n/a | n/a | n/a | -1.15 | telephone_band |
 | Invisible Familiars - Disturbing Wildlife | 2.96 | 3.92 | 13.78 | 1.002 | 1.013 | 4.6° | -1.54 | bandwidth_limited |
 
-### Opus 128 kbps（48k，engineering codec）
+### Opus 128 kbps（48k，engineering codec (reference baseline)）
 
 | 曲目 | mel dB | side SNR | gap | 相干比 2–4k | 相干比 4–8k | IPD 4–8k | side 能量比 dB | pair flags |
 |---|---|---|---|---|---|---|---|---|

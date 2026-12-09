@@ -47,6 +47,10 @@ from avqc.metrics.stereo import (  # noqa: E402
     mid_side_snr,
     side_energy_ratio,
 )
+from avqc.metrics.reconstruct import (  # noqa: E402
+    PHASE_CONTENT_CORR_MIN,
+    PHASE_SAMPLE_CORR_MAX,
+)
 from avqc.pipeline import analyze_pair  # noqa: E402
 
 CANONICAL_REF = "data/recon_sa3"  # 44.1 kHz, bit-identical to MUSDB 10-20 s
@@ -103,8 +107,8 @@ PRODUCTS = [
     },
     {
         "key": "OPUS128K", "label": "Opus 128 kbps", "tier": "48k", "rate": 48000,
-        "dir": "data/recon_opus128k", "kind": "engineering codec",
-        "stereo": "joint stereo (1 encode/track)", "rank": False,
+        "dir": "data/recon_opus128k", "kind": "engineering codec (reference baseline)",
+        "stereo": "joint stereo (1 encode/track)", "rank": False, "role": "reference",
     },
     {
         "key": "AAC128K", "label": "AAC-LC 128 kbps", "tier": "44.1k", "rate": 44100,
@@ -133,6 +137,7 @@ METRIC_KEYS = [
     "side_snr_db", "mid_snr_db", "gap_db",
     "coh_ratio_2_4k", "coh_ratio_4_8k", "coh_ratio_4_8k_all", "ipd_mae_2_4k", "ipd_mae_4_8k",
     "side_energy_ratio_db", "side_corr", "bandwidth_ratio",
+    "phase_sample_corr", "phase_env_corr", "phase_spec_corr",
 ]
 
 
@@ -193,6 +198,7 @@ def measure_track(product: dict, track: str) -> dict:
     bw = rep.metrics.get("bandwidth", {}).get("details", {})
     bwp = rep.metrics.get("bandwidth_pair", {}).get("details", {})
     loud = rep.metrics.get("loudness", {}).get("details", {})
+    pf = rep.metrics.get("phase_fidelity", {}).get("details", {})
 
     def band_ratio(label):
         band = bands.get(label) or {}
@@ -235,13 +241,42 @@ def measure_track(product: dict, track: str) -> dict:
         "bw_rec_rolloff999_hz": bwp.get("rec_rolloff999_hz"),
         "lufs": loud.get("integrated_lufs"),
         "true_peak_dbtp": loud.get("true_peak_dbtp"),
+        "phase_sample_corr": pf.get("sample_corr"),
+        "phase_env_corr": pf.get("envelope_corr"),
+        "phase_spec_corr": pf.get("spectrum_corr"),
+        "phase_status": pf.get("status"),
+        "phase_lag_samples": pf.get("lag_samples"),
         "flags": sorted(rep.flags),
         "pair_flags": sorted(rep.pair_flags),
     }
     return row
 
 
-def classify_defect(rows: list, metrics: dict, phase_unreliable: bool = False) -> dict:
+#: Metrics whose value assumes the decoder preserves sample-level phase (v0.6 gate).
+WAVEFORM_KEYS = {
+    "snr_db", "side_snr_db", "mid_snr_db", "gap_db",
+    "coh_ratio_2_4k", "coh_ratio_4_8k", "coh_ratio_4_8k_all",
+    "ipd_mae_2_4k", "ipd_mae_4_8k", "ipd_status_4_8k",
+    "side_energy_ratio_db", "side_corr", "side_status",
+}
+
+
+def phase_ok(row: dict) -> bool:
+    """True when the waveform-derived metrics of this track are reportable."""
+    return row.get("phase_status") == "preserved"
+
+
+def summarize_metrics(rows: list) -> dict:
+    """Aggregate per-track rows, excluding waveform metrics on phase-blind tracks."""
+    return {
+        k: summarize([r.get(k) for r in rows
+                      if k not in WAVEFORM_KEYS or phase_ok(r)])
+        for k in METRIC_KEYS
+    }
+
+
+def classify_defect(rows: list, metrics: dict, phase_unreliable: bool = False,
+                    content_lost: bool = False) -> dict:
     """Pick the stereo-defect mode from measured, reference-relative quantities."""
     n = len(rows)
     dual_mono = sum(1 for r in rows if "dual_mono" in r["flags"])
@@ -249,7 +284,10 @@ def classify_defect(rows: list, metrics: dict, phase_unreliable: bool = False) -
     near_dual = sum(1 for r in rows if "near_dual_mono" in r["flags"])
     side_med = metrics["side_energy_ratio_db"].get("median")
     corr_med = metrics["side_corr"].get("median")
-    if n and dual_mono == n:
+    if content_lost:
+        mode = "重建损坏（内容丢失）"
+        evidence = "逐样本与包络/幅度谱相关均近零：不是相位问题，是解码没跟上参考"
+    elif n and dual_mono == n:
         mode = "无双声道"
         evidence = f"dual_mono {dual_mono}/{n}，side SNR 0 dB"
     elif phase_unreliable:
@@ -280,7 +318,8 @@ def classify_defect(rows: list, metrics: dict, phase_unreliable: bool = False) -
 def separation(a_rows: list, b_rows: list, key: str) -> dict | None:
     """Track-level separation of one metric between two products."""
     pairs = [(a[key], b[key]) for a, b in zip(a_rows, b_rows)
-             if a.get(key) is not None and b.get(key) is not None]
+             if a.get(key) is not None and b.get(key) is not None
+             and (key not in WAVEFORM_KEYS or (phase_ok(a) and phase_ok(b)))]
     if len(pairs) < 3:
         return None
     av = [p[0] for p in pairs]
@@ -324,6 +363,12 @@ def md_table(header: list, rows: list) -> str:
 
 
 def main() -> int:
+    if "--from-json" in sys.argv:
+        path = os.path.join(ROOT, "data/summary/summary_table.json")
+        with open(path, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        write_docs(payload)
+        return 0
     products = {}
     stimulus_checks = []
     for product in PRODUCTS:
@@ -339,26 +384,41 @@ def main() -> int:
             rows.append(measure_track(product, track))
             print(f"  {track[:40]:40s} mel {rows[-1]['mel_db']:.2f}  "
                   f"pair {rows[-1]['score_audio_pair']}", flush=True)
-        metrics = {k: summarize([r.get(k) for r in rows]) for k in METRIC_KEYS}
+        metrics = summarize_metrics(rows)
         flags_count = {}
         for r in rows:
             for f in r["flags"]:
                 flags_count[f] = flags_count.get(f, 0) + 1
         relative = {f for f, scope in FLAG_SCOPE.items() if scope == "relative"}
         scored = sum(1 for r in rows if any(f in relative for f in r["pair_flags"]))
+        statuses = [r["phase_status"] for r in rows]
+        n_bad = sum(1 for s in statuses if s in ("phase_unreliable", "content_lost"))
+        measured_unreliable = n_bad * 2 > len(rows) and "content_lost" not in statuses
+        measured_broken = sum(1 for s in statuses if s == "content_lost") * 2 > len(rows)
+        declared = bool(product.get("phase_unreliable", False))
         products[product["key"]] = {
             **{k: v for k, v in product.items() if k != "dir"},
             "dir": product["dir"],
             "n": len(rows),
             "rows": rows,
             "metrics": metrics,
+            "phase_gate": {
+                "status_counts": {s: statuses.count(s) for s in sorted(set(statuses))},
+                "measured_phase_unreliable": measured_unreliable,
+                "measured_content_lost": measured_broken,
+                "declared_phase_unreliable": declared,
+                "declared_matches_measured": declared == measured_unreliable,
+                "effective_phase_unreliable": measured_unreliable or declared,
+            },
             "flag_counts": dict(sorted(flags_count.items())),
             "pair_flag_counts": {
                 f: sum(1 for r in rows if f in r["pair_flags"])
                 for f in sorted({f for r in rows for f in r["pair_flags"]})
             },
             "scored_pair_flag_tracks": scored,
-            "defect": classify_defect(rows, metrics, product.get("phase_unreliable", False)),
+            "phase_unreliable": measured_unreliable or declared,
+            "defect": classify_defect(rows, metrics, measured_unreliable or declared,
+                                      measured_broken),
         }
 
     stimulus_ok = all(c["pass"] for c in stimulus_checks)
@@ -402,14 +462,21 @@ def main() -> int:
     os.makedirs(os.path.dirname(out_json), exist_ok=True)
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
-
-    doc = render_markdown(payload)
-    out_md = os.path.join(ROOT, "docs/summary-table-2026-12-09.md")
-    with open(out_md, "w", encoding="utf-8") as f:
-        f.write(doc)
     print(f"wrote {os.path.relpath(out_json, ROOT)}")
-    print(f"wrote {os.path.relpath(out_md, ROOT)}")
+    write_docs(payload)
     return 0
+
+
+def write_docs(payload: dict) -> None:
+    docs = {
+        "docs/summary-table-2026-12-09.md": render_markdown(payload),
+        "docs/phase-fidelity-audit-2026-12-09.md": render_phase_audit(payload),
+    }
+    for rel, text in docs.items():
+        path = os.path.join(ROOT, rel)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"wrote {rel}")
 
 
 def load_dac_run() -> dict:
@@ -493,15 +560,21 @@ def build_strengths(p: dict, products: dict, tiers: dict) -> list:
 def build_defects(p: dict) -> list:
     """Every defect with rate, band, and the exact tracks/values behind it."""
     rows, n = p["rows"], p["n"]
+    rows_ok = [r for r in rows if phase_ok(r)]
     out = []
     dm = [r for r in rows if "dual_mono" in r["flags"]]
     if dm:
+        if p.get("phase_unreliable"):
+            dm_items = [f"{r['track']}：L/R 逐样本相同（dual_mono 绝对判据，不依赖相位）"
+                        for r in dm]
+        else:
+            dm_items = [f"{r['track']}：side SNR {r['side_snr_db']:.2f} dB" for r in dm]
         out.append({
-            "name": "无双声道（单声道 VAE + 复制双声道）", "rate": f"{len(dm)}/{n}",
+            "name": "无双声道（模型单声道，交付时复制双声道）", "rate": f"{len(dm)}/{n}",
             "where": "全带",
-            "items": [f"{r['track']}：side SNR {r['side_snr_db']:.2f} dB" for r in dm],
+            "items": dm_items,
         })
-    dec = [] if p.get("phase_unreliable") else [r for r in rows if r["stereo_decorrelated"]]
+    dec = [] if p.get("phase_unreliable") else [r for r in rows_ok if r["stereo_decorrelated"]]
     if dec:
         items = []
         for r in dec:
@@ -516,7 +589,7 @@ def build_defects(p: dict) -> list:
                 + ("（IPD σ 比触发）" if ipd_only else ""))
         out.append({"name": "中高频脱钩（相干性下降）", "rate": f"{len(dec)}/{n}",
                     "where": "≥2 kHz（逐首最低带见明细）", "items": items})
-    narrow = [] if p.get("phase_unreliable") else [r for r in rows
+    narrow = [] if p.get("phase_unreliable") else [r for r in rows_ok
               if r["side_energy_ratio_db"] is not None and r["side_energy_ratio_db"] < -1.0]
     if narrow:
         out.append({"name": "立体声收窄（side 能量下降）", "rate": f"{len(narrow)}/{n}",
@@ -529,7 +602,7 @@ def build_defects(p: dict) -> list:
         out.append({"name": "相对带宽损失", "rate": f"{len(bw)}/{n}", "where": "rolloff999",
                     "items": [f"{r['track']}：rolloff 比 {r['bandwidth_ratio']:.2f}"
                               for r in bw if r["bandwidth_ratio"] is not None]})
-    near = [r for r in rows if "near_dual_mono" in r["flags"]]
+    near = [r for r in rows_ok if "near_dual_mono" in r["flags"]]
     if near:
         out.append({"name": "近双单声道（绝对判据）", "rate": f"{len(near)}/{n}", "where": "全带",
                     "items": [f"{r['track']}：side SNR {r['side_snr_db']:.2f} dB，"
@@ -569,10 +642,12 @@ def short_strength(p: dict, products: dict, tiers: dict) -> str:
 def short_defect(p: dict) -> str:
     counts = p["defect"]["counts"]
     n = p["n"]
+    if p.get("phase_unreliable"):
+        if counts["dual_mono"] == n and n:
+            return f"无双声道 {n}/{n}；相位不保真（波形指标 N/A）"
+        return "相位不保真（脱钩不可判）"
     if counts["dual_mono"] == n and n:
         return f"无双声道 {n}/{n}"
-    if p.get("phase_unreliable"):
-        return "相位不保真（脱钩不可判）"
     if counts["dual_mono"]:
         return f"无双声道 {counts['dual_mono']}/{n}"
     if counts["stereo_decorrelated"]:
@@ -609,6 +684,10 @@ def applicability(p: dict) -> str:
         text = "可作为同档立体声参照；但 n=10、无人评，不外推到其他素材或码率。"
     if "codec" in p["kind"]:
         text += " 非生成式 codec，只作工程参照，不进生成式排名。"
+    if p.get("role") == "reference":
+        text += (" 它是**人类工程 codec 的上界参照**（128 kbps 立体声在成熟编码器下能做到什么），"
+                 "用来校准这套指标在已知良好对象上的读数；**不是生成模型该达到的目标**，"
+                 "因为生成模型的输入是自己 VAE 的 latent，不是原始波形。")
     ipd_n = p["metrics"]["ipd_mae_4_8k"].get("n", 0)
     if 0 < ipd_n < 10 and mode != "无双声道" and not p.get("phase_unreliable"):
         text += f" 4–8k IPD 只有 {ipd_n}/10 首有效（其余参考相干 <0.5），高频相位结论只覆盖这 {ipd_n} 首。"
@@ -625,7 +704,9 @@ def verdict(p: dict) -> str:
     k = p["defect"]["counts"]
     n = p["n"]
     if p.get("phase_unreliable"):
-        return (f"{label}：mel-L1 {mel:.2f} dB，但波形 SNR {p['metrics']['snr_db']['median']:.2f} dB、"
+        snr = p["metrics"]["snr_db"].get("median")
+        snr_txt = "N/A（该产品全部曲目波形指标作废）" if snr is None else f"{snr:.2f} dB"
+        return (f"{label}：mel-L1 {mel:.2f} dB，但波形 SNR {snr_txt}、"
                 "逐样本相关≈0——它保住了包络/频谱、没保住相位；相位类指标不能当保真判据。")
     if mode == "无双声道":
         return (f"{label}：交付就是单声道复制（dual_mono {k['dual_mono']}/{n}），side SNR 0.00 dB——"
@@ -649,6 +730,18 @@ def render_card(p: dict, products: dict, tiers: dict) -> list:
     lines = []
     add = lines.append
     add(f"#### {p['label']}（{p['tier']} / {p['kind']} / {p['stereo']}）")
+    add("")
+    m = p["metrics"]
+    gate = p["phase_gate"]
+    if gate["effective_phase_unreliable"]:
+        head = "**N/A（相位不保真）**"
+    elif gate["status_counts"].get("preserved", 0) == p["n"]:
+        head = "波形指标可用"
+    else:
+        head = f"逐首 N/A {p['n'] - gate['status_counts'].get('preserved', 0)}/{p['n']}"
+    add(f"> 相位保真：逐样本 {m['phase_sample_corr']['median']:.2f}、包络 "
+        f"{m['phase_env_corr']['median']:.2f}、幅度谱 {m['phase_spec_corr']['median']:.2f}"
+        f" → {head}。")
     add("")
     add("**它做对了什么**")
     add("")
@@ -681,6 +774,130 @@ def render_card(p: dict, products: dict, tiers: dict) -> list:
     return lines
 
 
+
+def render_phase_audit(payload: dict) -> str:
+    """Standalone deliverable: phase-preservation audit of every product."""
+    products = payload["products"]
+    lines, add = [], None
+    add = lines.append
+    add("# 相位保真复议（v0.6 门限，全部产品口径）")
+    add("")
+    add("> 生成：`python scripts/summary_table.py`（本节写入独立文件，与体检卡同源同一次运行）。"
+        "数字来自 `data/summary/summary_table.json`，**不得手改**。")
+    add("")
+    add("## 1 为什么回头审")
+    add("")
+    add("WavTokenizer 40 Hz 的教训：它的**逐样本相关 −0.02，但包络相关 0.41、幅度谱相关 0.63**——"
+        "内容在、相位不在。对它硬算 SNR / side SNR / 相干比 / IPD 会得出「脱钩 9/10」这种完全误导的结论。"
+        "这条判据（v0.6）是后加的，**之前的产品没有按它审过**。"
+        "如果尺子在某些对象上根本不适用，那前面依赖这些指标的所有结论都要重新读一遍。")
+    add("")
+    add("## 2 判据与实现")
+    add("")
+    add("实现已进包：`avqc.metrics.measure_phase_fidelity(ref, rec, sr)`，带 5 条测试"
+        "（`tests/test_phase_fidelity.py`）。三步：")
+    add("")
+    add("1. 用单声道下混的互相关对齐（残留延迟会在逐样本相关上伪装成相位损坏）；")
+    add("2. 逐声道算三项相关："
+        "**逐样本** Pearson（相位保真）、**包络**（帧 RMS，1024/256 帧格，参考低于峰值 −60 dB 的帧剔除）、"
+        "**幅度谱**（64 带 log-mel 帧栈的扁平 Pearson）；")
+    add(f"3. 判定：逐样本 ≤ **{PHASE_SAMPLE_CORR_MAX:.2f}** 且 max(包络, 幅度谱) ≥ "
+        f"**{PHASE_CONTENT_CORR_MIN:.2f}** ⇒ `phase_unreliable`（波形类指标 N/A）；"
+        "两者都近零 ⇒ `content_lost`（解码损坏，另一个问题）。")
+    add("")
+    add("门限不是调参调出来的：实际分布是**双峰**的——保留相位的产品逐样本相关 0.78–1.00，"
+        "不保留的只有 0.04，中间没有样本。")
+    add("")
+    add("## 3 全产品复议表（n=10 首/产品，中位 (min–max)）")
+    add("")
+    rows = []
+    for k, p in products.items():
+        g = p["phase_gate"]
+        counts = g["status_counts"]
+        if g["effective_phase_unreliable"]:
+            ok = "**N/A（相位不保真）**"
+        elif counts.get("preserved", 0) == p["n"]:
+            ok = "波形指标可用"
+        else:
+            ok = f"逐首 N/A {p['n'] - counts.get('preserved', 0)}/{p['n']}"
+        rows.append([
+            p["label"], p["tier"], p["kind"], p["n"],
+            fmt(p["metrics"]["phase_sample_corr"]),
+            fmt(p["metrics"]["phase_env_corr"]),
+            fmt(p["metrics"]["phase_spec_corr"]),
+            "、".join(f"{k2}×{v}" for k2, v in counts.items()),
+            ok,
+        ])
+    add(md_table(["产品", "档", "性质", "n", "逐样本相关", "包络相关", "幅度谱相关",
+                  "逐首判定", "波形指标"], rows))
+    add("")
+    add("## 4 改判清单（就地划掉，不悄悄改数字）")
+    add("")
+    changed, maintained = [], []
+    for k, p in products.items():
+        g = p["phase_gate"]
+        bad = [r["track"] for r in p["rows"] if not phase_ok(r)]
+        if g["effective_phase_unreliable"] and not g["declared_phase_unreliable"]:
+            changed.append(f"**{p['label']}** 新增 N/A（{len(bad)}/{p['n']} 首低于门限）")
+        elif g["declared_phase_unreliable"] and not g["measured_phase_unreliable"]:
+            changed.append(f"**{p['label']}** 撤销 N/A（实测高于门限）")
+        elif g["effective_phase_unreliable"]:
+            maintained.append(f"{p['label']}（{len(bad)}/{p['n']} 首）")
+        elif bad:
+            changed.append(f"**{p['label']}** 部分曲目作废：" + "、".join(bad))
+    if maintained:
+        add("- 维持 N/A：" + "、".join(maintained) + "。")
+    if changed:
+        add("- 新增 / 部分改判：" + "；".join(changed) + "。")
+    else:
+        add("- **没有新增改判。** 其余产品口径的逐样本相关中位全部高于门限，"
+            "此前报过的波形指标继续有效；WavTokenizer 维持 N/A。")
+    add("")
+    add("**上一版 WavTokenizer 的 0.41 / 0.63 与本次读数不同，原因说清**：那是临时脚本"
+        "（整段下混、未先对齐、未做静音门）；包内实现先对齐、逐声道、−60 dB 静音门，"
+        "读数更高（见上表）。两套读法都远高于内容门限、又都远低于波形门限，结论相同。"
+        "从此只保留包内一套实现——脚本里不再有第二套相关计算。")
+    add("")
+    add("## 5 逐首三项相关（复核用）")
+    add("")
+    for k, p in products.items():
+        add(f"### {p['label']}")
+        add("")
+        add(md_table(
+            ["曲目", "逐样本", "包络", "幅度谱", "判定", "对齐 lag（样本）"],
+            [[r["track"],
+              "n/a" if r["phase_sample_corr"] is None else f"{r['phase_sample_corr']:+.3f}",
+              "n/a" if r["phase_env_corr"] is None else f"{r['phase_env_corr']:+.3f}",
+              "n/a" if r["phase_spec_corr"] is None else f"{r['phase_spec_corr']:+.3f}",
+              r["phase_status"] or "n/a",
+              r["phase_lag_samples"] if r["phase_lag_samples"] is not None else "n/a"]
+             for r in p["rows"]]))
+        add("")
+    add("## 6 一键重跑")
+    add("")
+    add("```bash")
+    add("cd /Users/juju/Documents/Jobs/av-bench")
+    add(".venv/bin/python scripts/summary_table.py            # 重算并重写本文件 + 体检卡 + JSON")
+    add(".venv/bin/python -m pytest -q tests/test_phase_fidelity.py")
+    add("```")
+    add("")
+    return "\n".join(lines) + "\n"
+
+
+def defect_cell(p: dict) -> str:
+    """Overview cell: mode + the count that defines it, never a bare adjective."""
+    mode, counts, n = p["defect"]["mode"], p["defect"]["counts"], p["n"]
+    if mode == "无双声道":
+        txt = f"无双声道（dual_mono {counts['dual_mono']}/{n}）"
+    elif p.get("phase_unreliable"):
+        txt = mode
+    else:
+        txt = f"{mode}（{counts['stereo_decorrelated']}/{n} 塌陷）"
+    if p.get("phase_unreliable") and mode != "相位不保真（脱钩不可判）":
+        txt += "；相位不保真（波形指标 N/A）"
+    return txt
+
+
 def render_markdown(payload: dict) -> str:
     products = payload["products"]
     tiers = payload["tiers"]
@@ -703,15 +920,90 @@ def render_markdown(payload: dict) -> str:
         "本表改为**逐产品挑毛病**：每条毛病都要能追到具体曲目和数值。")
     add("")
 
+    add("## 0.5 相位保真复议（v0.6 门限，全部产品口径重算）")
+    add("")
+    add("v0.6 之前只有 WavTokenizer 被标了「相位不保真」；这一节把同一门限**回审到每一个已评测产品**。"
+        "判据在 `avqc.metrics.measure_phase_fidelity`（本次补进包、带测试）：先按互相关对齐，再算三项相关——"
+        "**逐样本相关**（相位保真）、**包络相关**（帧 RMS）、**幅度谱相关**（64 带 log-mel）。"
+        "判定：逐样本相关 ≤ "
+        f"{PHASE_SAMPLE_CORR_MAX:.2f} 且 max(包络, 幅度谱) ≥ {PHASE_CONTENT_CORR_MIN:.2f} ⇒ "
+        "**波形类指标（SNR / side SNR / 相干比 / IPD / side 能量）N/A**；两者都近零 ⇒ 解码损坏。")
+    add("")
+    pf_rows = []
+    for k, p in products.items():
+        g = p["phase_gate"]
+        counts = g["status_counts"]
+        status_txt = "、".join(f"{s}×{c}" for s, c in counts.items())
+        if g["effective_phase_unreliable"]:
+            validity = "**N/A（相位不保真）**"
+        elif counts.get("preserved", 0) == p["n"]:
+            validity = "波形指标可用"
+        else:
+            validity = f"逐首 N/A {p['n'] - counts.get('preserved', 0)}/{p['n']}"
+        pf_rows.append([
+            p["label"], p["tier"], p["n"],
+            fmt(p["metrics"]["phase_sample_corr"]),
+            fmt(p["metrics"]["phase_env_corr"]),
+            fmt(p["metrics"]["phase_spec_corr"]),
+            status_txt, validity,
+        ])
+    add(md_table(["产品", "档", "n", "逐样本相关（相位）", "包络相关", "幅度谱相关",
+                  "逐首判定", "波形指标"], pf_rows))
+    add("")
+    changed, maintained = [], []
+    for k, p in products.items():
+        g = p["phase_gate"]
+        bad_tracks = [r["track"] for r in p["rows"] if not phase_ok(r)]
+        if g["effective_phase_unreliable"] and not g["declared_phase_unreliable"]:
+            changed.append(f"**{p['label']}**：新增 N/A，"
+                           f"{len(bad_tracks)}/{p['n']} 首逐样本相关低于门限"
+                           "（此前报过 side SNR / 相干比，现按 v0.6 门限作废）")
+        elif g["declared_phase_unreliable"] and not g["measured_phase_unreliable"]:
+            changed.append(f"**{p['label']}**：撤销 N/A（实测逐样本相关高于门限）")
+        elif g["effective_phase_unreliable"]:
+            maintained.append(f"{p['label']}（{len(bad_tracks)}/{p['n']} 首）")
+        elif bad_tracks:
+            changed.append(f"**{p['label']}**：部分曲目作废（"
+                           + "、".join(bad_tracks) + "）")
+    add("**改判清单（就地划掉，不悄悄改数字）**")
+    add("")
+    if maintained:
+        add("- 维持 N/A：" + "、".join(maintained) + "。")
+    if changed:
+        add("- 新增/部分改判：" + "；".join(changed) + "。")
+    else:
+        add("- **没有新增改判**：其余产品口径的逐样本相关中位全部高于 "
+            f"{PHASE_SAMPLE_CORR_MAX:.2f}，此前报过的波形指标继续有效。")
+    add("")
+    ok_samples = [p["metrics"]["phase_sample_corr"]["median"] for p in products.values()
+                  if p["metrics"]["phase_sample_corr"].get("median") is not None
+                  and not p["phase_gate"]["effective_phase_unreliable"]]
+    bad_samples = [p["metrics"]["phase_sample_corr"]["median"] for p in products.values()
+                   if p["metrics"]["phase_sample_corr"].get("median") is not None
+                   and p["phase_gate"]["effective_phase_unreliable"]]
+    add(f"分离度：有效产品逐样本相关中位 {min(ok_samples):.2f}–{max(ok_samples):.2f}，"
+        f"不适用产品 {min(bad_samples) if bad_samples else float('nan'):.2f}–"
+        f"{max(bad_samples) if bad_samples else float('nan'):.2f}——门限不是靠调参卡出来的，"
+        "两类之间没有中间地带。")
+    add("")
+    add("> 上一版 WavTokenizer 的「包络 0.41 / 幅度谱 0.63」是临时脚本读数（整段下混、未先对齐）；"
+        "包内实现（先对齐、逐声道、−60 dB 静音门）给的是上表的值。两套读法**都**远高于内容门限、"
+        "**都**远低于波形门限，结论不变；从此以包内读数为准，脚本里不再有第二套实现。")
+    add("")
     add("## 1 总览（不评分）")
     add("")
     add("| 产品 | 档 | 性质 | 立体声结构 | 缺陷类型 | 主要优点 | 主要毛病 |")
     add("|---|---|---|---|---|---|---|")
     for k, p in products.items():
         add(f"| {p['label']} | {p['tier']} | {p['kind']} | {p['stereo']} | "
-            + (p["defect"]["mode"] if p.get("phase_unreliable")
-               else f"{p['defect']['mode']}（{p['defect']['counts']['stereo_decorrelated']}/{p['n']} 塌陷）")
+            + defect_cell(p)
             + f" | {short_strength(p, products, tiers)} | {short_defect(p)} |")
+    add("")
+
+    add("> **`Opus 128 kbps` 是参照基准，不是参赛者。** side SNR 15.76 dB / 4–8k 相干比 1.00 / "
+        "IPD 2.3° 是人类工程 codec 在 128 kbps 立体声下做到的上界参考：它同时校准了「这套指标在已知良好"
+        "对象上应该读出什么」，第一次给「立体声最多能保到什么程度」一个数字。**它不是生成模型该达到的"
+        "目标**——生成模型的输入是自己 VAE 的 latent，不是原始波形，两者路径不同，只作量级参照。")
     add("")
 
     add("## 2 刺激自检（同一段 MUSDB 10–20 s 窗口）")
@@ -923,12 +1215,12 @@ def render_markdown(payload: dict) -> str:
              "IPD 4–8k", "side 能量比 dB", "pair flags"],
             [[r["track"],
               "n/a" if r["mel_db"] is None else f"{r['mel_db']:.2f}",
-              "N/A（相位）" if p.get("phase_unreliable") else f"{r['side_snr_db']:.2f}",
-              "N/A（相位）" if p.get("phase_unreliable") else f"{r['gap_db']:.2f}",
-              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["coh_ratio_2_4k"] is None else f"{r['coh_ratio_2_4k']:.3f}"),
-              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["coh_ratio_4_8k"] is None else f"{r['coh_ratio_4_8k']:.3f}"),
-              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["ipd_mae_4_8k"] is None else f"{r['ipd_mae_4_8k']:.1f}°"),
-              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["side_energy_ratio_db"] is None else f"{r['side_energy_ratio_db']:+.2f}"),
+              "N/A（相位）" if not phase_ok(r) else f"{r['side_snr_db']:.2f}",
+              "N/A（相位）" if not phase_ok(r) else f"{r['gap_db']:.2f}",
+              "N/A（相位）" if not phase_ok(r) else ("n/a" if r["coh_ratio_2_4k"] is None else f"{r['coh_ratio_2_4k']:.3f}"),
+              "N/A（相位）" if not phase_ok(r) else ("n/a" if r["coh_ratio_4_8k"] is None else f"{r['coh_ratio_4_8k']:.3f}"),
+              "N/A（相位）" if not phase_ok(r) else ("n/a" if r["ipd_mae_4_8k"] is None else f"{r['ipd_mae_4_8k']:.1f}°"),
+              "N/A（相位）" if not phase_ok(r) else ("n/a" if r["side_energy_ratio_db"] is None else f"{r['side_energy_ratio_db']:+.2f}"),
               ", ".join(r["pair_flags"]) or "—"]
              for r in p["rows"]]))
         add("")

@@ -34,6 +34,7 @@ from .reconstruct import (
     compare_pair,
     measure_correlation,
     measure_mel_distance,
+    measure_phase_fidelity,
     measure_snr,
     measure_structure,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "measure_snr",
     "measure_correlation",
     "measure_mel_distance",
+    "measure_phase_fidelity",
     "measure_loudness",
     "measure_bandwidth",
     "measure_bandwidth_pair",

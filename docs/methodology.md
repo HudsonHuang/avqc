@@ -4,9 +4,14 @@
 > failure modes before it is allowed to report a score.** Anything that cannot
 > say *why* it fired is a black box and does not belong here.
 
-Version: **v0.6** · 2026-12-09 · all analysis at the file's **native sample rate**
+Version: **v0.7** · 2026-12-09 · all analysis at the file's **native sample rate**
 (no implicit resampling; explicit resampling uses librosa/soxr when requested).
 
+> v0.7 (2026-12-09): phase-preservation gate is now a package metric
+> (`measure_phase_fidelity`, thresholds sample ≤0.20 / content ≥0.30) and every
+> already-evaluated product was re-audited: no product besides WavTokenizer
+> changes class (`docs/phase-fidelity-audit-2026-12-09.md`).  The earlier
+> 12-product table is therefore re-readable without changing any valid number.
 > v0.6 (2026-12-09): phase-preservation gate — codecs that keep envelope/spectrum but not waveform phase are measured with mel/bandwidth only; waveform SNR / ICC / IPD / coherence are N/A. Detected on WavTokenizer 40 Hz.
 > v0.5 (2026-12-09): scores are no longer used for cross-product comparison;
 > the product table is a per-product health check (defects + applicability),
@@ -281,12 +286,23 @@ single "phase error" number.
 **Phase-preservation gate.** Waveform SNR, inter-channel coherence and IPD all
 assume the decoder preserves sample-level phase.  Some tokenizers do not: at
 480 bps (40 Hz, one 4096-entry codebook) the reconstruction tracks the envelope
-(envelope correlation 0.41 on music, 0.95 on speech) and the magnitude spectrum
-(0.63 / 0.89) but not the waveform (sample correlation ≈ 0).  On such a product
-those metrics are **N/A**, not "bad values": report mel-L1, bandwidth and
-dual-mono status only, and say why.  Gate is empirical: if decode/reference
-sample correlation is near zero while envelope/spectrum correlation is clearly
-positive, phase is not preserved.
+and the magnitude spectrum but not the waveform (sample correlation ≈ 0).  On
+such a product those metrics are **N/A**, not "bad values": report mel-L1,
+bandwidth and dual-mono status only, and say why.
+
+The gate is measured, not asserted: `avqc.metrics.measure_phase_fidelity(ref,
+rec, sr)` aligns the decode (mono-sum cross-correlation), then computes three
+per-channel correlations — waveform, frame-RMS envelope, and flattened 64-band
+log-mel spectrum — and returns `preserved` / `phase_unreliable` /
+`content_lost`.  Thresholds: waveform correlation ≤ **0.20** *and*
+max(envelope, spectrum) ≥ **0.30** ⇒ `phase_unreliable`.  They are not tuned:
+the measured separation is bimodal (waveform-keeping products 0.78–1.00, the
+480 bps tokenizer 0.03–0.04, nothing in between).  Measured on the MUSDB
+window, the WavTokenizer values are sample 0.04, envelope 0.62, spectrum 0.83
+(median over 10 tracks) — the first ad-hoc reading (0.41 / 0.63) used a
+different framing and is superseded.  All previously evaluated products were
+re-audited in `docs/phase-fidelity-audit-2026-12-09.md`; only WavTokenizer
+fails the gate.
 
 ### 7.7 Stereo-collapse flag (`stereo_decorrelated`, reference-based)
 
