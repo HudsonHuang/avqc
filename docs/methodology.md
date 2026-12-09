@@ -4,9 +4,10 @@
 > failure modes before it is allowed to report a score.** Anything that cannot
 > say *why* it fired is a black box and does not belong here.
 
-Version: **v0.5** · 2026-12-09 · all analysis at the file's **native sample rate**
+Version: **v0.6** · 2026-12-09 · all analysis at the file's **native sample rate**
 (no implicit resampling; explicit resampling uses librosa/soxr when requested).
 
+> v0.6 (2026-12-09): phase-preservation gate — codecs that keep envelope/spectrum but not waveform phase are measured with mel/bandwidth only; waveform SNR / ICC / IPD / coherence are N/A. Detected on WavTokenizer 40 Hz.
 > v0.5 (2026-12-09): scores are no longer used for cross-product comparison;
 > the product table is a per-product health check (defects + applicability),
 > with every defect traceable to track and value. Scores stay as a raw record.
@@ -276,6 +277,16 @@ material, so its high-frequency numbers are not directly comparable with
 44.1 kHz material. Below ~1 kHz ITD dominates localisation and above ~1.5 kHz
 ILD does, so the two cues are reported per band and grouped, never fused into a
 single "phase error" number.
+
+**Phase-preservation gate.** Waveform SNR, inter-channel coherence and IPD all
+assume the decoder preserves sample-level phase.  Some tokenizers do not: at
+480 bps (40 Hz, one 4096-entry codebook) the reconstruction tracks the envelope
+(envelope correlation 0.41 on music, 0.95 on speech) and the magnitude spectrum
+(0.63 / 0.89) but not the waveform (sample correlation ≈ 0).  On such a product
+those metrics are **N/A**, not "bad values": report mel-L1, bandwidth and
+dual-mono status only, and say why.  Gate is empirical: if decode/reference
+sample correlation is near zero while envelope/spectrum correlation is clearly
+positive, phase is not preserved.
 
 ### 7.7 Stereo-collapse flag (`stereo_decorrelated`, reference-based)
 

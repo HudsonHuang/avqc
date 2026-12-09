@@ -62,6 +62,26 @@ PRODUCTS = [
         "stereo": "per-channel (2 encodes/track)", "rank": True,
     },
     {
+        "key": "WAVTOK_40HZ", "label": "WavTokenizer 40 Hz（mono 交付）", "tier": "24k", "rate": 24000,
+        "dir": "data/recon_wavtok_40hz", "kind": "tokenizer baseline (mono delivery)",
+        "stereo": "mono tokenizer → dual mono delivery", "rank": False, "phase_unreliable": True,
+    },
+    {
+        "key": "WAVTOK_40HZ_PC", "label": "WavTokenizer 40 Hz（逐声道，诊断）", "tier": "24k", "rate": 24000,
+        "dir": "data/recon_wavtok_40hz_pc", "kind": "tokenizer baseline (diagnostic)",
+        "stereo": "per-channel, not a delivery path", "rank": False, "phase_unreliable": True,
+    },
+    {
+        "key": "ENCODEC32K", "label": "EnCodec 32 kHz（mono 交付）", "tier": "32k", "rate": 32000,
+        "dir": "data/recon_encodec32k", "kind": "codec baseline (mono delivery)",
+        "stereo": "mono codec → dual mono delivery", "rank": False,
+    },
+    {
+        "key": "ENCODEC32K_PC", "label": "EnCodec 32 kHz（逐声道，诊断）", "tier": "32k", "rate": 32000,
+        "dir": "data/recon_encodec32k_pc", "kind": "codec baseline (diagnostic)",
+        "stereo": "per-channel, not a delivery path", "rank": False,
+    },
+    {
         "key": "SAO", "label": "SAO 1.0 VAE", "tier": "44.1k", "rate": 44100,
         "dir": "data/recon_sao", "kind": "generative VAE",
         "stereo": "joint stereo (1 encode/track)", "rank": True,
@@ -80,6 +100,21 @@ PRODUCTS = [
         "key": "ENCODEC48K", "label": "Encodec 48 kHz", "tier": "48k", "rate": 48000,
         "dir": "data/recon_encodec48k", "kind": "codec baseline",
         "stereo": "joint stereo (1 encode/track)", "rank": False,
+    },
+    {
+        "key": "OPUS128K", "label": "Opus 128 kbps", "tier": "48k", "rate": 48000,
+        "dir": "data/recon_opus128k", "kind": "engineering codec",
+        "stereo": "joint stereo (1 encode/track)", "rank": False,
+    },
+    {
+        "key": "AAC128K", "label": "AAC-LC 128 kbps", "tier": "44.1k", "rate": 44100,
+        "dir": "data/recon_aac128k", "kind": "engineering codec",
+        "stereo": "joint stereo (M/S coding)", "rank": False,
+    },
+    {
+        "key": "MP3_128K", "label": "MP3 128 kbps", "tier": "44.1k", "rate": 44100,
+        "dir": "data/recon_mp3_128k", "kind": "engineering codec",
+        "stereo": "joint stereo", "rank": False,
     },
     {
         "key": "HUNYUAN", "label": "HunyuanVideo-Foley DAC-VAE（交付口径）", "tier": "48k", "rate": 48000,
@@ -206,7 +241,7 @@ def measure_track(product: dict, track: str) -> dict:
     return row
 
 
-def classify_defect(rows: list, metrics: dict) -> dict:
+def classify_defect(rows: list, metrics: dict, phase_unreliable: bool = False) -> dict:
     """Pick the stereo-defect mode from measured, reference-relative quantities."""
     n = len(rows)
     dual_mono = sum(1 for r in rows if "dual_mono" in r["flags"])
@@ -217,8 +252,15 @@ def classify_defect(rows: list, metrics: dict) -> dict:
     if n and dual_mono == n:
         mode = "无双声道"
         evidence = f"dual_mono {dual_mono}/{n}，side SNR 0 dB"
+    elif phase_unreliable:
+        mode = "相位不保真（脱钩不可判）"
+        evidence = "波形相位不保真；脱钩/收窄的相位判据不适用"
     elif decorr / max(n, 1) >= 0.5:
         mode = "脱钩"
+        evidence = (f"stereo_decorrelated {decorr}/{n}，4–8k 相干比中位 "
+                    f"{metrics['coh_ratio_4_8k'].get('median', float('nan')):.2f}")
+    elif decorr > 0:
+        mode = "部分脱钩"
         evidence = (f"stereo_decorrelated {decorr}/{n}，4–8k 相干比中位 "
                     f"{metrics['coh_ratio_4_8k'].get('median', float('nan')):.2f}")
     elif side_med is not None and side_med < -0.5:
@@ -316,7 +358,7 @@ def main() -> int:
                 for f in sorted({f for r in rows for f in r["pair_flags"]})
             },
             "scored_pair_flag_tracks": scored,
-            "defect": classify_defect(rows, metrics),
+            "defect": classify_defect(rows, metrics, product.get("phase_unreliable", False)),
         }
 
     stimulus_ok = all(c["pass"] for c in stimulus_checks)
@@ -325,8 +367,10 @@ def main() -> int:
     tiers = {}
     for key, p in products.items():
         tiers.setdefault(p["tier"], []).append(key)
-    tier_order = {"32k": ["H3"], "44.1k": ["SAO", "SA3", "DAC44K"],
-                  "48k": ["ENCODEC48K", "HUNYUAN", "HUNYUAN_PC"]}
+    tier_order = {"24k": ["WAVTOK_40HZ", "WAVTOK_40HZ_PC"],
+                  "32k": ["H3", "ENCODEC32K", "ENCODEC32K_PC"],
+                  "44.1k": ["SAO", "SA3", "DAC44K", "AAC128K", "MP3_128K"],
+                  "48k": ["ENCODEC48K", "OPUS128K", "HUNYUAN", "HUNYUAN_PC"]}
     tiers = {t: [k for k in order if k in products] for t, order in tier_order.items()}
 
     separations = []
@@ -430,11 +474,11 @@ def build_strengths(p: dict, products: dict, tiers: dict) -> list:
         out.append(f"mel-L1 中位 {mel:.2f} dB，是 {p['tier']} 档 {tier_n} 个产品里最低")
     elif mel is not None and mel_rank == 2 and tier_n > 2:
         out.append(f"mel-L1 中位 {mel:.2f} dB，档内第二低")
-    if side is not None and side_rank == 1 and tier_n > 1:
+    if side is not None and side_rank == 1 and tier_n > 1 and p["defect"]["counts"]["dual_mono"] < p["n"]:
         out.append(f"side SNR 中位 {side:.2f} dB，档内最高")
-    if coh is not None and coh >= 0.95 and not dual_mono_all:
+    if coh is not None and coh >= 0.95 and not dual_mono_all and not p.get("phase_unreliable"):
         out.append(f"4–8k 相干比中位 {coh:.2f}（≥0.95：未脱钩）")
-    if ipd is not None and ipd_n >= 5 and ipd_rank == 1 and tier_n > 1:
+    if ipd is not None and ipd_n >= 5 and ipd_rank == 1 and tier_n > 1 and not p.get("phase_unreliable"):
         out.append(f"4–8k IPD MAE 中位 {ipd:.1f}°（{ipd_n}/10 首有效），档内最低")
     if _bad_artifact_count(p) == 0:
         out.append("10 首无削波 / 断音 / 工频 / DC 偏移")
@@ -457,7 +501,7 @@ def build_defects(p: dict) -> list:
             "where": "全带",
             "items": [f"{r['track']}：side SNR {r['side_snr_db']:.2f} dB" for r in dm],
         })
-    dec = [r for r in rows if r["stereo_decorrelated"]]
+    dec = [] if p.get("phase_unreliable") else [r for r in rows if r["stereo_decorrelated"]]
     if dec:
         items = []
         for r in dec:
@@ -472,7 +516,7 @@ def build_defects(p: dict) -> list:
                 + ("（IPD σ 比触发）" if ipd_only else ""))
         out.append({"name": "中高频脱钩（相干性下降）", "rate": f"{len(dec)}/{n}",
                     "where": "≥2 kHz（逐首最低带见明细）", "items": items})
-    narrow = [r for r in rows
+    narrow = [] if p.get("phase_unreliable") else [r for r in rows
               if r["side_energy_ratio_db"] is not None and r["side_energy_ratio_db"] < -1.0]
     if narrow:
         out.append({"name": "立体声收窄（side 能量下降）", "rate": f"{len(narrow)}/{n}",
@@ -511,7 +555,7 @@ def short_strength(p: dict, products: dict, tiers: dict) -> str:
     side_rank, side_n = _rank_in_tier(p["key"], products, tiers, "side_snr_db", True)
     if mel is not None and mel_rank == 1 and mel_n > 1:
         return f"mel {mel:.2f} dB（档内最低）"
-    if side is not None and side_rank == 1 and side_n > 1:
+    if side is not None and side_rank == 1 and side_n > 1 and p["defect"]["counts"]["dual_mono"] < p["n"]:
         return f"side SNR {side:.2f} dB（档内最高）"
     if coh is not None and coh >= 0.95 and p["defect"]["counts"]["dual_mono"] < p["n"]:
         return f"相干比 {coh:.2f}（未脱钩）"
@@ -525,12 +569,17 @@ def short_strength(p: dict, products: dict, tiers: dict) -> str:
 def short_defect(p: dict) -> str:
     counts = p["defect"]["counts"]
     n = p["n"]
+    if counts["dual_mono"] == n and n:
+        return f"无双声道 {n}/{n}"
+    if p.get("phase_unreliable"):
+        return "相位不保真（脱钩不可判）"
     if counts["dual_mono"]:
         return f"无双声道 {counts['dual_mono']}/{n}"
     if counts["stereo_decorrelated"]:
         coh = _median(p, "coh_ratio_4_8k")
-        return f"脱钩 {counts['stereo_decorrelated']}/{n}（4–8k {coh:.2f}）" if coh is not None \
-            else f"脱钩 {counts['stereo_decorrelated']}/{n}"
+        prefix = "部分脱钩" if p["defect"]["mode"] == "部分脱钩" else "脱钩"
+        return f"{prefix} {counts['stereo_decorrelated']}/{n}（4–8k {coh:.2f}）" if coh is not None \
+            else f"{prefix} {counts['stereo_decorrelated']}/{n}"
     side = _median(p, "side_energy_ratio_db")
     if side is not None and side < -0.5:
         return f"收窄（side {side:+.2f} dB）"
@@ -545,18 +594,23 @@ def short_defect(p: dict) -> str:
 
 def applicability(p: dict) -> str:
     mode = p["defect"]["mode"]
-    if mode == "无双声道":
+    if p.get("phase_unreliable"):
+        text = ("相位不保真（逐样本相关≈0），包络/频谱仍有内容；因此 SNR / side SNR / 相干比 / IPD 不适用，"
+                "只看 mel-L1、带宽与是否双声道。")
+    elif mode == "无双声道":
         text = "只适用于单声道 VAE 的往返评估；不能作为立体声能力证据（交付是单声道复制双声道）。"
     elif mode == "脱钩":
         text = "单声道/下混场景可用；不能作为立体声 latent 参照（≥2 kHz 的声道关系被破坏）。"
+    elif mode == "部分脱钩":
+        text = "整体声道关系可作参照，但部分片段在 ≥2 kHz 脱钩（见毛病清单）；不能外推到其他素材或码率。"
     elif mode == "收窄":
         text = "相位与相干性可作参照；side 能量与立体声宽度不能当保真上界。"
     else:
         text = "可作为同档立体声参照；但 n=10、无人评，不外推到其他素材或码率。"
-    if p["kind"].startswith("codec"):
+    if "codec" in p["kind"]:
         text += " 非生成式 codec，只作工程参照，不进生成式排名。"
     ipd_n = p["metrics"]["ipd_mae_4_8k"].get("n", 0)
-    if 0 < ipd_n < 10 and mode != "无双声道":
+    if 0 < ipd_n < 10 and mode != "无双声道" and not p.get("phase_unreliable"):
         text += f" 4–8k IPD 只有 {ipd_n}/10 首有效（其余参考相干 <0.5），高频相位结论只覆盖这 {ipd_n} 首。"
     return text
 
@@ -570,6 +624,9 @@ def verdict(p: dict) -> str:
     mode = p["defect"]["mode"]
     k = p["defect"]["counts"]
     n = p["n"]
+    if p.get("phase_unreliable"):
+        return (f"{label}：mel-L1 {mel:.2f} dB，但波形 SNR {p['metrics']['snr_db']['median']:.2f} dB、"
+                "逐样本相关≈0——它保住了包络/频谱、没保住相位；相位类指标不能当保真判据。")
     if mode == "无双声道":
         return (f"{label}：交付就是单声道复制（dual_mono {k['dual_mono']}/{n}），side SNR 0.00 dB——"
                 "没有立体声可言，不存在「立体声好坏」的结论。")
@@ -577,6 +634,9 @@ def verdict(p: dict) -> str:
         return (f"{label}：4–8k 相干比 {coh:.2f}、IPD {ipd:.1f}°（{p['metrics']['ipd_mae_4_8k'].get('n', 0)}/10 有效）、"
                 f"{k['stereo_decorrelated']}/{n} 首触发——它把 ≥2 kHz 的左右关系弄丢了，"
                 f"而 mel-L1 {mel:.2f} dB 仍接近参考：坏的是相位，不是频谱。")
+    if mode == "部分脱钩":
+        return (f"{label}：相干比中位 {coh:.2f}、side 能量 {side:+.2f} dB；大部分片段保住了左右关系，"
+                f"但 {k['stereo_decorrelated']}/{n} 首在 ≥2 kHz 脱钩（逐首见毛病清单）。")
     if mode == "收窄":
         return (f"{label}：相干比 {coh:.2f} 说明左右没脱钩，但 side 能量 {side:+.2f} dB——"
                 "立体声像被压窄，不是左右分离。")
@@ -649,8 +709,9 @@ def render_markdown(payload: dict) -> str:
     add("|---|---|---|---|---|---|---|")
     for k, p in products.items():
         add(f"| {p['label']} | {p['tier']} | {p['kind']} | {p['stereo']} | "
-            f"{p['defect']['mode']}（{p['defect']['counts']['stereo_decorrelated']}/{p['n']} 塌陷） | "
-            f"{short_strength(p, products, tiers)} | {short_defect(p)} |")
+            + (p["defect"]["mode"] if p.get("phase_unreliable")
+               else f"{p['defect']['mode']}（{p['defect']['counts']['stereo_decorrelated']}/{p['n']} 塌陷）")
+            + f" | {short_strength(p, products, tiers)} | {short_defect(p)} |")
     add("")
 
     add("## 2 刺激自检（同一段 MUSDB 10–20 s 窗口）")
@@ -678,7 +739,7 @@ def render_markdown(payload: dict) -> str:
         "**没有综合分**；排序与判读全部用下面的判别量和体检卡。")
     add("")
     relative = {f for f, scope in FLAG_SCOPE.items() if scope == "relative"}
-    for tier in ["32k", "44.1k", "48k"]:
+    for tier in ["24k", "32k", "44.1k", "48k"]:
         keys = tiers.get(tier, [])
         add(f"### {tier} 档")
         add("")
@@ -693,23 +754,29 @@ def render_markdown(payload: dict) -> str:
             flag_cell = f"{p['scored_pair_flag_tracks']}/{p['n']}"
             if scored_flags:
                 flag_cell += "（" + "、".join(f"{f}×{p['pair_flag_counts'][f]}" for f in scored_flags) + "）"
+            na = "N/A（相位不保真）"
             rows.append([
                 p["label"], p["kind"], p["stereo"], p["n"],
-                fmt(m["mel_db"]), fmt(m["side_snr_db"]),
-                fmt(m["coh_ratio_4_8k"]), fmt(m["ipd_mae_4_8k"]), fmt(m["gap_db"]),
-                f"{p['defect']['mode']}（{p['defect']['counts']['stereo_decorrelated']}/{p['n']} 塌陷 flag）",
-                flag_cell,
+                fmt(m["mel_db"]), na if p.get("phase_unreliable") else fmt(m["side_snr_db"]),
+                na if p.get("phase_unreliable") else fmt(m["coh_ratio_4_8k"]),
+                na if p.get("phase_unreliable") else fmt(m["ipd_mae_4_8k"]),
+                na if p.get("phase_unreliable") else fmt(m["gap_db"]),
+                (p["defect"]["mode"] if p.get("phase_unreliable")
+                 else f"{p['defect']['mode']}（{p['defect']['counts']['stereo_decorrelated']}/{p['n']} 塌陷 flag）"),
+                ("N/A（相位不保真）" if p.get("phase_unreliable") else flag_cell),
             ])
         add(md_table(header, rows))
         add("")
     add("> **48 kHz 档的绝对值不与 32k / 44.1k 横比**；`Hunyuan 交付` 没有立体声（dual_mono 10/10），"
         "不参与「谁立体声好」的排名；`Hunyuan 逐声道` 是诊断路径，不是交付路径。"
-        "codec 基线（DAC / Encodec）只作工程参照。")
+        "codec 基线（DAC / Encodec / Opus / AAC / MP3）只作工程参照。")
     add("")
     add("两个要防误读的格子：")
     add("")
     add("- `Hunyuan 交付` 的 4–8k 相干比 ≈1.2 是**伪值**：L==R 时重建相干性恒为 1，"
         "比值只反映参考自身的相干性。这一行只看 `dual_mono` 与 side SNR=0。")
+    add("- `WavTokenizer` / `EnCodec` 是**离散 token**；本表的 mel / 立体声 / 带宽指标照常算，"
+        "但「连续 latent 的协方差 / 参与率 / κ(Σ)」不适用（离散序列没有连续 latent 协方差）。")
     add("- 相干比只统计**参考在该频段本身有立体声像**的片段（`evaluated`，n=9）；把参考无像的那 1 首"
         "也算进来，H3 是 "
         f"{products['H3']['metrics']['coh_ratio_4_8k_all']['median']:.2f}、Encodec 是 "
@@ -719,7 +786,7 @@ def render_markdown(payload: dict) -> str:
 
     add("## 4 体检卡（每条毛病都能追到曲目和数值）")
     add("")
-    for tier in ["32k", "44.1k", "48k"]:
+    for tier in ["24k", "32k", "44.1k", "48k"]:
         add(f"### {tier} 档")
         add("")
         for k in tiers.get(tier, []):
@@ -856,11 +923,12 @@ def render_markdown(payload: dict) -> str:
              "IPD 4–8k", "side 能量比 dB", "pair flags"],
             [[r["track"],
               "n/a" if r["mel_db"] is None else f"{r['mel_db']:.2f}",
-              f"{r['side_snr_db']:.2f}", f"{r['gap_db']:.2f}",
-              "n/a" if r["coh_ratio_2_4k"] is None else f"{r['coh_ratio_2_4k']:.3f}",
-              "n/a" if r["coh_ratio_4_8k"] is None else f"{r['coh_ratio_4_8k']:.3f}",
-              "n/a" if r["ipd_mae_4_8k"] is None else f"{r['ipd_mae_4_8k']:.1f}°",
-              "n/a" if r["side_energy_ratio_db"] is None else f"{r['side_energy_ratio_db']:+.2f}",
+              "N/A（相位）" if p.get("phase_unreliable") else f"{r['side_snr_db']:.2f}",
+              "N/A（相位）" if p.get("phase_unreliable") else f"{r['gap_db']:.2f}",
+              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["coh_ratio_2_4k"] is None else f"{r['coh_ratio_2_4k']:.3f}"),
+              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["coh_ratio_4_8k"] is None else f"{r['coh_ratio_4_8k']:.3f}"),
+              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["ipd_mae_4_8k"] is None else f"{r['ipd_mae_4_8k']:.1f}°"),
+              "N/A（相位）" if p.get("phase_unreliable") else ("n/a" if r["side_energy_ratio_db"] is None else f"{r['side_energy_ratio_db']:+.2f}"),
               ", ".join(r["pair_flags"]) or "—"]
              for r in p["rows"]]))
         add("")

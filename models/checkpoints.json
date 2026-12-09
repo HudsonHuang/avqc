@@ -47,5 +47,20 @@
   "structure": "MONO codec: encoder.conv1.weight [64,1,7], decoder.conv2.weight [1,96,7]; stereo delivery = two independent per-channel encodes",
   "license": "MIT",
   "verified_at": "2026-12-09"
+ },
+ "encodec32k": {
+  "path": "models/encodec32k/model.safetensors",
+  "bytes": 235972432,
+  "md5": "d744e6e614fa057f3e3d5777b38d553f",
+  "source": "HuggingFace facebook/encodec_32khz (via hf-mirror, 2026-12-09); config: 32 kHz, audio_channels=1, target_bandwidths=[2.2] kbps, upsampling_ratios [8,5,4,4] -> 50 Hz",
+  "verified_at": "2026-12-09"
+ },
+ "wavtokenizer_small_600": {
+  "path": "models/wavtok/WavTokenizer_small_600_24k_4096.ckpt",
+  "bytes": 1589082492,
+  "md5": "96a089cced8455255bb4b28aafb79c7b",
+  "source": "HuggingFace novateur/WavTokenizer WavTokenizer_small_600_24k_4096.ckpt (via hf-mirror, 2026-12-09); 24 kHz mono, 40 tokens/s, 1 codebook x 4096, feature dim 512",
+  "license": "MIT",
+  "verified_at": "2026-12-09"
  }
 }
