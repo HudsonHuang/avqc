@@ -150,3 +150,101 @@ LibriTTS-clean-100 (53.7 h, 7.2 GB, OpenSLR 60)
 - DAC 的 30 h 是 76 M/44.1 kHz/0.38 s 片段；换成 24 kHz/1–2 s 片段后步时不同，§3 的 8–15 h 是外推。
 - XTTS VQ-VAE 是否有可复现训练脚本未完全排除（仓库未找到 recipe，但不能证明作者从未发布）。
 - Fish-Speech 的码本/FFGAN 是否可训未深挖——它的生成器是 AR，已经不满足 FM，深挖无意义。
+
+---
+
+## 7. 6 条硬约束复核（W241）
+
+> 研究员给的 6 条是**选型门槛**，任一不满足 = 不能选。本节在上文基础上逐条打勾，不重写前文。
+> 先做一个换算：**`stride_total ∈ {800, 1600, 3200, 6400}` ↔ `r ∈ {40, 20, 10, 5} Hz` 只在 32 kHz 采样率下成立**（800×40=32000）。24 kHz 素材要打这些点需先重采样到 32 kHz，或把 stride 改成 {600, 1200, 2400, 4800}。下文按 32 kHz 口径判。
+
+### 7.1 逐条打勾表
+
+| 候选 | 1 VAE 可训（源码可改） | 2 stride_total ∈ {800,1600,3200,6400} | 3 d ∈ {32,64,128,256} | 4 连续 latent | 5 有 latent 解码器 | 6 ICL 生成器可训 + 能换 latent | 过几条 |
+|---|---|---|---|---|---|---|---|
+| **F5-TTS** | ❌ 没有 VAE（mel） | ❌ mel hop 256（93.75 Hz） | ❌ `n_mel_channels: 100` 固定 | ❌ 固定 STFT，不是学习 latent | ❌ Vocos 解 mel，不是 latent | ⚠️ ICL/CFM 可训；换 latent 要改数据/模型/解码 | **0/6** |
+| **E2-TTS** | ❌ 没有 VAE（mel） | ❌ 同上 | ❌ 同上 | ❌ 同上 | ❌ 同上 | ⚠️ 同上（UNetT） | **0/6** |
+| **CosyVoice 2** | ❌ tokenizer 冻结 ONNX | ❌ 25 Hz 固定 | ❌ FSQ 固定 | ❌ 离散 token | ❌ tokenizer 无重建 decoder | ⚠️ CFM+ICL 可训；输入是 token+mel，换连续 latent 要重写接口 | **0/6** |
+| **Fish-Speech** | ❌ 不是 VAE（FFGAN/GFSQ 码本） | ❌ 码本帧率固定 | ❌ 离散 FSQ/GFSQ | ❌ 离散 | ⚠️ FFGAN 能合成波形，但不是连续 latent 解码 | ❌ dual-AR，不是 FM | **0/6** |
+| **XTTS v2** | ❌ VQ-VAE 13M 有层代码，**训练配方未找到** | ❌ 21.53 Hz 固定（mel 域） | ❌ 8192 codes 离散 | ❌ 离散 VQ | ⚠️ HiFiGAN 声码器；不是波形 latent 解码 | ❌ GPT-2 AR，不是 FM | **0/6** |
+| **MegaTTS3** | ❌ 无训练代码；**encoder 权重不公开** | ❌ 25 Hz 固定 | ❌ 无配置 | ✅ WavVAE 连续（但不可训/不可编码） | ✅ decoder 权重在，但 encoder 缺失 → 不能编码新音频 | ⚠️ CFM+ICL 架构有，训练缺失 | **0/6（可用）** |
+| **VoxCPM2** | ❌ 只有 AudioVAE 模块+权重，无 VAE 训练脚本 | ❌ `encoder_rates=[2,5,8,8]` 在代码里但无训练配置 | ❌ `latent_dim=64` 固定 | ✅ 连续 | ✅ 有 | ⚠️ LocDiT+ICL；只有 finetune，换 latent 要重训 | **0/6** |
+| **DAC**（VAE 侧） | ✅ `scripts/train.py` / `train_no_adv.py` | ✅ `encoder_rates` 乘积=hop，可组 800/1600/3200/6400（32k） | ✅ `latent_dim` 参数可设 | ⚠️ 原生 RVQ 离散；连续需绕过 quantizer（改代码 ~50 行） | ✅ `decoder` | n/a（无生成器） | **4✅ + 1⚠️** |
+| **stable-audio-tools Oobleck**（VAE 侧） | ✅ `train.py` + `model_type: autoencoder` | ✅ `OobleckEncoder(strides=[...])`，乘积可设 | ✅ `latent_dim` 独立可设 | ✅ VAE bottleneck（连续） | ✅ `OobleckDecoder` | n/a | **5/5（VAE 侧）** |
+| **F5-TTS**（只当生成侧） | n/a | n/a | n/a | n/a | n/a | ⚠️ ICL/CFM 可训 ✅；换 latent 需改 ~250–400 行 | **6=⚠️** |
+
+### 7.2 每条判据的证据（字段名 / 文件）
+
+**1）VAE 可训**
+- F5/E2：配置只有 `mel_spec` + `vocoder`，没有 autoencoder 模块（`F5TTS_v1_Base.yaml`、`E2TTS_Base.yaml`）。
+- CosyVoice2：`examples/libritts/cosyvoice/run.sh` stage 2 用 `--onnx_path $pretrained_model_dir/speech_tokenizer_v1.onnx` 提 token；stage 5 训练循环只含 `for model in llm flow hifigan`，**tokenizer 不参与训练**。
+- Fish：FFGAN/GFSQ 是码本/声码器侧，生成器 dual-AR（论文 arXiv 2411.01156）。
+- XTTS：`TTS/tts/layers/xtts/dvae.py` 有 VQ-VAE 层；`recipes/xtts_v2` / `train_xtts.py` 未找到（论文只给 4×A100 训练事实）。
+- MegaTTS3：README 明说 WavVAE encoder 参数不上传，仓库无训练代码。
+- VoxCPM2：仓库只有 `src/voxcpm/modules/audiovae/audio_vae.py` / `audio_vae_v2.py` 模块，训练入口是 `scripts/train_voxcpm_finetune.py`（微调，不是 VAE 训练）。
+- DAC：`descript-audio-codec/scripts/train.py`、`train_no_adv.py`；`DAC.__init__(encoder_rates, decoder_rates, latent_dim, ...)`。
+- Oobleck：`stable-audio-tools` README「model_type … `autoencoder`」；`stable_audio_tools/models/autoencoders.py::OobleckEncoder/OobleckDecoder`。
+
+**2）stride_total 可设**
+- Oobleck：`OobleckEncoder(strides=[2,4,8,8], c_mults=[1,2,4,8], latent_dim=32)`；`for i in range(depth-1): EncoderBlock(stride=strides[i])`。**`strides` 是构造函数参数**；改乘积 = 改 config 列表，decoder 用同一 `strides` 反向。注意 `c_mults` 长度必须是 `len(strides)+1`，要加下采样级就同时加一级通道。
+- DAC：`hop_length = np.prod(encoder_rates)`（`dac/model/dac.py`）；`encoder_rates`/`decoder_rates` 是构造函数参数，config 级。
+- EnCodec：HF config 有 `upsampling_ratios`，但**训练代码未开源**，不满足 1。
+- VoxCPM AudioVAE：`AudioVAEConfig.encoder_rates=[2,5,8,8]` 在代码里，但没有训练配置/脚本，不满足 1。
+- XTTS VQ-VAE / MegaTTS3：帧率由 mel/固定结构决定，无 stride 旋钮。
+
+**3）d 可设**
+- Oobleck：`latent_dim` 是 encoder/decoder 的独立参数（最终 `WNConv1d(..., out_channels=latent_dim)`），与 strides 解耦。
+- DAC：`latent_dim` 参数（默认 `encoder_dim * 2**len(encoder_rates)`，可显式覆盖）。
+- F5/E2：`n_mel_channels: 100`，不是 latent 通道；CosyVoice FSQ 固定；XTTS 8192 codes。
+
+**4）连续 latent**
+- Oobleck：`VAEBottleneck`（对角高斯，KL 项），连续。
+- DAC：`ResidualVectorQuantize` 原生离散；`encoder(x)` 的连续 `z` 可以绕过 quantizer 直接喂 `decoder(z)`（`DAC.decode(z)` 接受任意 z），但训练脚本默认带 VQ，**要连续得改代码**。
+- CosyVoice/Fish/XTTS：离散 token/codes，且没法按 d 连续缩放。
+
+**5）有 latent 解码器**
+- Oobleck/DAC：有 `OobleckDecoder` / `DAC.decoder`，输入 latent → 波形。
+- VoxCPM2：有 AudioVAE decoder，但 VAE 不可训。
+- MegaTTS3：decoder 权重在，但 encoder 缺失，无法对新音频编码。
+- F5/E2：Vocos 是 mel→波形，不是 latent 解码。
+
+**6）ICL 生成器可训 + 能换 latent**
+- F5/E2：ICL（参考音频+文本的 infilling）与 CFM 训练代码在（`src/f5_tts/train`）；但输入被 `mel_spec` 固定为 100 维 mel（`src/f5_tts/model/cfm.py:57-58` `num_channels = default(num_channels, self.mel_spec.n_mel_channels)`；`:245` `inp = self.mel_spec(inp)`）。换 latent 需要改：数据管线（mel→VAE encode）、模型 I/O 维度（`num_channels=d` 可传，但 forward 里的 mel 变换要换）、参考音频特征（`:107` `cond = self.mel_spec(cond)`）、解码器（Vocos→VAE decoder）。**估 200–400 行，不是 config。**
+- CosyVoice2：CFM+ICL 可训，但输入是 25 Hz 离散 token + 50 Hz mel；换连续 latent 等于重写 tokenizer/flow 接口。
+- Fish/XTTS：生成器是 AR，不是 FM，直接不满足。
+
+### 7.3 一句话结论
+
+**没有任何一个候选能过全部 6 条**；能过 1–5 的只有 **stable-audio-tools 的 Oobleck VAE**（5/5，连续、strides/d 都是 config、训练脚本 MIT），能过第 6 条的只有 **F5-TTS（ICL+CFM 可训）**，但它没有 VAE——所以**必须自己拼**，不存在「点名一个项目」的答案。
+
+### 7.4 最小替代方案（认真版）
+
+**组件 1：VAE = stable-audio-tools 的 Oobleck（MIT）**
+- 32 kHz mono；`strides` 按矩阵选（乘积 800/1600/3200/6400），`latent_dim` 按 d 选（32/64/128/256）；
+- 连续 VAE（对角高斯），自带 decoder；训练脚本 `train.py` + `model_type: autoencoder`；
+- 数据：LibriTTS-R / LibriTTS 重采样到 32 kHz（注意：原库是 24 kHz）；
+- 成本：没有现成小配置的公开时长；按 DAC 76M/250k iters≈30 h 外推，**15–30M 模型、50–150k iters、1–2 s 片段 ≈ 8–30 h**（估算，需 pilot 测步时）。
+
+**组件 2：FM = F5-TTS 的 DiT + CFM（MIT）**
+- 取 Small 结构（768d/18L，或更小 512d/12L），把输入/输出从 100-mel 换成 VAE latent（d 维、r Hz）；
+- ICL 保留 F5 的 infilling：参考音频 → 同一 VAE 编码的参考 latent + 文本；
+- 解码：VAE decoder 替代 Vocos；
+- 代码量：数据管线（latent 预提取/加载）~100–200 行；模型 I/O 维度 ~20–50 行；ICL 参考特征 ~50–100 行；解码/推理 ~50 行；配置 ~30 行。**合计 ~200–400 行，复用 F5 的 CFM/DiT/trainer，不重写主干。**
+- 成本：60M 模型、8k latent tokens/step、100k steps ≈ 3–5 h；160M 模型 ≈ 17–28 h/100k；收敛步数未知（100–300k）→ **4–30 h/100k**。
+
+**总成本**：最小配置（15M VAE + 60M FM）≈ **12–20 h**；稳妥（30M VAE + 160M FM）≈ **30–70 h**（1–3 天）。**严格「几小时」同时训出 VAE+FM+ICL：仍然没有。**
+
+**为什么不用 MegaTTS3**：它是唯一「WavVAE + CFM + ICL」都齐的架构，但 **encoder 权重不公开（README 明确说只给预提取 latent）、仓库无训练代码**——过不了第 1 条，且没法换 (d,r)。
+
+### 7.5 顺带确认：VAE 本来有没有 stride 参数
+
+| VAE | stride 参数 | 改 stride 是 config 还是重搭 |
+|---|---|---|
+| Oobleck（stable-audio-tools） | ✅ `strides` 列表（encoder/decoder 构造参数） | **config**；注意 `c_mults` 长度 = `len(strides)+1`，decoder 用同一列表反向；加/减级要同时改通道列表 |
+| DAC | ✅ `encoder_rates` / `decoder_rates` | **config**；`hop=prod(rates)`；decoder rates 镜像；改 d 时 `latent_dim` 一行 |
+| EnCodec | HF config 有 `upsampling_ratios` | 训练代码未开源，不能作为可训基线 |
+| VoxCPM AudioVAE | `encoder_rates=[2,5,8,8]` 写在 `AudioVAEConfig` | 代码里可改，**但没有 VAE 训练脚本** |
+| XTTS VQ-VAE | 无（mel hop 固定 21.53 Hz） | 重搭（且训练配方缺失） |
+| MegaTTS3 WavVAE | 无（25 Hz 固定） | 不可改（无代码） |
+
+**结论**：只有 Oobleck 和 DAC 是「config 里本来就有 stride 和 d 两个旋钮」；Oobleck 还多一个「连续」优势。所以最小替代方案选 Oobleck，不选 DAC（DAC 连续化要改代码）。
