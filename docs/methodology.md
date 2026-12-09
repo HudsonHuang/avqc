@@ -4,9 +4,12 @@
 > failure modes before it is allowed to report a score.** Anything that cannot
 > say *why* it fired is a black box and does not belong here.
 
-Version: **v0.4** · 2026-12-09 · all analysis at the file's **native sample rate**
+Version: **v0.5** · 2026-12-09 · all analysis at the file's **native sample rate**
 (no implicit resampling; explicit resampling uses librosa/soxr when requested).
 
+> v0.5 (2026-12-09): scores are no longer used for cross-product comparison;
+> the product table is a per-product health check (defects + applicability),
+> with every defect traceable to track and value. Scores stay as a raw record.
 > v0.4 (2026-12-09): stereo narrowing measured as a reference-relative quantity
 > (§7.9, `side_energy_ratio_db` in the package; not a flag yet); cross-product
 > summary table generator named in §0.5.
@@ -375,6 +378,16 @@ of the flags applied on that path.
 
 Only `sync_offset_severe` (15), `sync_offset_large` (8),
 `sync_low_confidence` (0) and `no_video` (0) belong to the AV side.
+
+**Scores are not used for cross-product comparison.** `score_audio` /
+`score_audio_pair` remain in the report JSON as a machine-readable record, but
+the product table and the ranking use only the discriminative metrics
+(mel-L1, side SNR, band-resolved coherence / IPD, mid-side gap, defect mode).
+Two reasons: the score does not separate these systems (five products span
+64-97 and its ordering contradicts the discriminative metrics), and the
+15-point `stereo_decorrelated` weight below is not listening-calibrated, so a
+score ranking would let an uncalibrated weight decide the result. The current
+format is a per-product health check (`docs/summary-table-2026-12-09.md`).
 
 **Weight note (read before quoting any score):** `stereo_decorrelated` costs
 15 points, the same tier as `telephone_band`, as a **starting point only — it

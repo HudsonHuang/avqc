@@ -1,6 +1,6 @@
 # 重建音频的完整 AVQC 指标（H3 AudioVAE / SAO 1.0 VAE / SA3 SAME codec）
 
-> 本文只覆盖 32k/44.1k 的三家 VAE。**跨产品总表（含 Encodec 48k、Hunyuan、DAC 44.1k 基线）见
+ > 本文只覆盖 32k/44.1k 的三家 VAE。**注意：本文主表的 `score_audio` / `score_audio_pair` 已弃用于跨产品比较**，v2 改为逐产品体检卡（见下）。**跨产品总表（含 Encodec 48k、Hunyuan、DAC 44.1k 基线）见
 > [`docs/summary-table-2026-12-09.md`](summary-table-2026-12-09.md)**，由 `scripts/summary_table.py` 一键重算。
 
 > 2026-12-08 · 评测工 · 对应 `docs/roundtrip-h3-vs-sao-2026-12-08.md`（重建指标）
